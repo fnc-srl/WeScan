@@ -352,7 +352,10 @@ extension CaptureSessionManager: AVCapturePhotoCaptureDelegate {
             // direttamente sulla foto ad alta risoluzione, nelle stesse
             // coordinate portrait usate da EditScanViewController; il preview
             // resta solo come fallback se la rilevazione fallisce.
-            var quad: Quadrilateral? = CaptureSessionManager.freshQuad(onCapturedImage: image)
+            var quad: Quadrilateral?
+            if #available(iOS 11.0, *) {
+                quad = CaptureSessionManager.freshQuad(onCapturedImage: image)
+            }
             
             if quad == nil {
                 var angle: CGFloat = 0.0
@@ -384,6 +387,7 @@ extension CaptureSessionManager: AVCapturePhotoCaptureDelegate {
     /// #162 (fnc): rileva il rettangolo sulla foto scattata, ruotata in
     /// portrait esattamente come fara' EditScanViewController, cosi' le
     /// coordinate del quad combaciano con quelle dell'immagine editabile.
+    @available(iOS 11.0, *)
     private static func freshQuad(onCapturedImage image: UIImage) -> Quadrilateral? {
         let portraitImage = image.applyingPortraitOrientation()
         guard let ciImage = CIImage(image: portraitImage) else { return nil }
