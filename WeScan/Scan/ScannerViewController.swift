@@ -318,7 +318,10 @@ extension ScannerViewController: RectangleDetectionDelegateProtocol {
         
         let transformedQuad = quad.applyTransforms(transforms)
         
-        quadView.drawQuadrilateral(quad: transformedQuad, animated: true)
+        // #162 (fnc): il live overlay deve seguire il feed in tempo reale;
+        // l'animazione implicita di 0.2s ripartiva a ogni frame e restava
+        // costantemente indietro rispetto al movimento del documento.
+        quadView.drawQuadrilateral(quad: transformedQuad, animated: false)
     }
     
 }

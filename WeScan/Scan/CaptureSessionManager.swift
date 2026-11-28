@@ -121,7 +121,7 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
         videoPreviewLayer.session = captureSession
         videoPreviewLayer.videoGravity = .resizeAspectFill
         
-        videoOutput.setSampleBufferDelegate(self, queue: DispatchQueue(label: "video_ouput_queue"))
+        videoOutput.setSampleBufferDelegate(self, queue: DispatchQueue(label: "video_ouput_queue", qos: .userInteractive))
     }
     
     // MARK: Capture Session Life Cycle

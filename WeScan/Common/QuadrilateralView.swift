@@ -170,6 +170,15 @@ final class QuadrilateralView: UIView {
             let pathAnimation = CABasicAnimation(keyPath: "path")
             pathAnimation.duration = 0.2
             quadLayer.add(pathAnimation, forKey: "path")
+        } else {
+            // #162 (fnc): durante il live tracking nessuna animazione implicita:
+            // l'assegnazione del path deve essere visibile sul frame corrente.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            quadLayer.path = path.cgPath
+            quadLayer.isHidden = false
+            CATransaction.commit()
+            return
         }
         
         quadLayer.path = path.cgPath
