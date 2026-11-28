@@ -251,7 +251,9 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
         }
         
         let jumpThreshold = 0.12 * min(imageSize.width, imageSize.height)
-        let alpha: CGFloat = 0.4
+        // #162 (fnc): alpha alto = inseguimento reattivo; 0.65 aggiunge solo
+        // un minimo di smorzamento sul tremolio senza ritardo percettibile.
+        let alpha: CGFloat = 0.65
         
         func smoothedPoint(from previousPoint: CGPoint, to newPoint: CGPoint) -> CGPoint {
             if previousPoint.distanceTo(point: newPoint) > jumpThreshold {

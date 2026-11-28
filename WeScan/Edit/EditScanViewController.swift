@@ -73,6 +73,10 @@ final class EditScanViewController: UIViewController {
         setupViews()
         setupConstraints()
         title = NSLocalizedString("wescan.edit.title", tableName: nil, bundle: Bundle(for: EditScanViewController.self), value: "Modifica scansione", comment: "The title of the EditScanViewController")
+        // #162 (fnc): maniglie e bordo blu anche in modifica, coerenti con
+        // la schermata di scansione.
+        quadView.strokeColor = UIColor.systemBlue.cgColor
+        quadView.strokeLineWidth = 2.0
         navigationItem.rightBarButtonItem = nextButton
         if let firstVC = self.navigationController?.viewControllers.first, firstVC == self {
             navigationItem.leftBarButtonItem = cancelButton
