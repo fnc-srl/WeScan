@@ -189,6 +189,8 @@ extension CameraScannerViewController: RectangleDetectionDelegateProtocol {
         let translationTransform = CGAffineTransform.translateTransform(fromCenterOfRect: imageBounds, toCenterOfRect: quadView.bounds)
         let transforms = [scaleTransform, rotationTransform, translationTransform]
         let transformedQuad = quad.applyTransforms(transforms)
-        quadView.drawQuadrilateral(quad: transformedQuad, animated: true)
+        // #162 (fnc): il live overlay deve seguire il feed in tempo reale
+        // (stesso fix di ScannerViewController: nessuna animazione implicita).
+        quadView.drawQuadrilateral(quad: transformedQuad, animated: false)
     }
 }

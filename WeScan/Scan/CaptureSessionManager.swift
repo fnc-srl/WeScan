@@ -9,6 +9,7 @@
 import Foundation
 import CoreMotion
 import AVFoundation
+import CoreImage
 
 /// A set of functions that inform the delegate object of the state of the detection.
 protocol RectangleDetectionDelegateProtocol: NSObjectProtocol {
@@ -56,6 +57,10 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
     
     /// The number of times no rectangles have been found in a row.
     private var noRectangleCount = 0
+    
+    /// #162 (fnc): ultima rilevazione grezza (non smussata), riferimento per il
+    /// conteggio di stabilita' dell'auto-scatto.
+    private var lastDetectedQuad: Quadrilateral?
     
     /// The minimum number of time required by `noRectangleCount` to validate that no rectangles have been found.
     private let noRectangleThreshold = 3
@@ -191,15 +196,24 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
         if let rectangle = rectangle {
             
             self.noRectangleCount = 0
-            self.rectangleFunnel.add(rectangle, currentlyDisplayedRectangle: self.displayedRectangleResult?.rectangle) { [weak self] (result, rectangle) in
+            
+            // #162 (fnc): l'overlay segue direttamente l'ultima rilevazione con
+            // smoothing esponenziale sui vertici. Il funnel storico aggiorna il
+            // rettangolo mostrato solo a salti (vincitore tra le ultime 8
+            // osservazioni, nessun refresh sotto i 6px), quindi il bordo pareva
+            // congelarsi prima dello scatto. Il funnel resta responsabile del
+            // solo conteggio di stabilita' per l'auto-scatto.
+            let smoothed = self.smoothedQuad(from: rectangle, imageSize: imageSize)
+            self.lastDetectedQuad = rectangle
+            self.displayRectangleResult(rectangleResult: RectangleDetectorResult(rectangle: smoothed, imageSize: imageSize))
+            
+            self.rectangleFunnel.add(rectangle, currentlyDisplayedRectangle: self.lastDetectedQuad) { [weak self] (result, rectangle) in
                 
                 guard let strongSelf = self else {
                     return
                 }
                 
-                let shouldAutoScan = (result == .showAndAutoScan)
-                strongSelf.displayRectangleResult(rectangleResult: RectangleDetectorResult(rectangle: rectangle, imageSize: imageSize))
-                if shouldAutoScan, CaptureSession.current.isAutoScanEnabled, !CaptureSession.current.isEditing {
+                if result == .showAndAutoScan, CaptureSession.current.isAutoScanEnabled, !CaptureSession.current.isEditing {
                     capturePhoto()
                 }
             }
@@ -215,6 +229,7 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
                 if strongSelf.noRectangleCount > strongSelf.noRectangleThreshold {
                     // Reset the currentAutoScanPassCount, so the threshold is restarted the next time a rectangle is found
                     strongSelf.rectangleFunnel.currentAutoScanPassCount = 0
+                    strongSelf.lastDetectedQuad = nil
                     
                     // Remove the currently displayed rectangle as no rectangles are being found anymore
                     strongSelf.displayedRectangleResult = nil
@@ -224,6 +239,32 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
             return
             
         }
+    }
+    
+    /// #162 (fnc): media esponenziale sui 4 vertici per un overlay fluido.
+    /// Se un vertice si sposta oltre il 12% della dimensione minima (movimento
+    /// rapido o documento appena agganciato) aggiorna senza smoothing, per
+    /// evitare l'effetto elastico.
+    private func smoothedQuad(from newQuad: Quadrilateral, imageSize: CGSize) -> Quadrilateral {
+        guard let previous = displayedRectangleResult?.rectangle else {
+            return newQuad
+        }
+        
+        let jumpThreshold = 0.12 * min(imageSize.width, imageSize.height)
+        let alpha: CGFloat = 0.4
+        
+        func smoothedPoint(from previousPoint: CGPoint, to newPoint: CGPoint) -> CGPoint {
+            if previousPoint.distanceTo(point: newPoint) > jumpThreshold {
+                return newPoint
+            }
+            return CGPoint(x: previousPoint.x + (newPoint.x - previousPoint.x) * alpha,
+                           y: previousPoint.y + (newPoint.y - previousPoint.y) * alpha)
+        }
+        
+        return Quadrilateral(topLeft: smoothedPoint(from: previous.topLeft, to: newQuad.topLeft),
+                             topRight: smoothedPoint(from: previous.topRight, to: newQuad.topRight),
+                             bottomRight: smoothedPoint(from: previous.bottomRight, to: newQuad.bottomRight),
+                             bottomLeft: smoothedPoint(from: previous.bottomLeft, to: newQuad.bottomLeft))
     }
     
     @discardableResult private func displayRectangleResult(rectangleResult: RectangleDetectorResult) -> Quadrilateral {
@@ -304,21 +345,31 @@ extension CaptureSessionManager: AVCapturePhotoCaptureDelegate {
                 return
             }
             
-            var angle: CGFloat = 0.0
+            // #162 (fnc): il ritaglio deve corrispondere alla foto appena
+            // scattata. Il vecchio percorso riusava l'ultimo rettangolo del
+            // preview video, che poteva essere stantio rispetto alla foto
+            // (risultato: area selezionata traslata). Rileva il rettangolo
+            // direttamente sulla foto ad alta risoluzione, nelle stesse
+            // coordinate portrait usate da EditScanViewController; il preview
+            // resta solo come fallback se la rilevazione fallisce.
+            var quad: Quadrilateral? = CaptureSessionManager.freshQuad(onCapturedImage: image)
             
-            switch image.imageOrientation {
-            case .right:
-                angle = CGFloat.pi / 2
-            case .up:
-                angle = CGFloat.pi
-            default:
-                break
-            }
-            
-            var quad: Quadrilateral?
-            if let displayedRectangleResult = self?.displayedRectangleResult {
-                quad = self?.displayRectangleResult(rectangleResult: displayedRectangleResult)
-                quad = quad?.scale(displayedRectangleResult.imageSize, image.size, withRotationAngle: angle)
+            if quad == nil {
+                var angle: CGFloat = 0.0
+                
+                switch image.imageOrientation {
+                case .right:
+                    angle = CGFloat.pi / 2
+                case .up:
+                    angle = CGFloat.pi
+                default:
+                    break
+                }
+                
+                if let displayedRectangleResult = self?.displayedRectangleResult {
+                    quad = self?.displayRectangleResult(rectangleResult: displayedRectangleResult)
+                    quad = quad?.scale(displayedRectangleResult.imageSize, image.size, withRotationAngle: angle)
+                }
             }
             
             DispatchQueue.main.async {
@@ -328,6 +379,24 @@ extension CaptureSessionManager: AVCapturePhotoCaptureDelegate {
                 strongSelf.delegate?.captureSessionManager(strongSelf, didCapturePicture: image, withQuad: quad)
             }
         }
+    }
+    
+    /// #162 (fnc): rileva il rettangolo sulla foto scattata, ruotata in
+    /// portrait esattamente come fara' EditScanViewController, cosi' le
+    /// coordinate del quad combaciano con quelle dell'immagine editabile.
+    private static func freshQuad(onCapturedImage image: UIImage) -> Quadrilateral? {
+        let portraitImage = image.applyingPortraitOrientation()
+        guard let ciImage = CIImage(image: portraitImage) else { return nil }
+        
+        var detected: Quadrilateral?
+        let semaphore = DispatchSemaphore(value: 0)
+        VisionRectangleDetector.rectangle(forImage: ciImage) { quad in
+            // Coordinate Vision (origine in basso a sinistra) -> cartesianhe.
+            detected = quad?.toCartesian(withHeight: ciImage.extent.height)
+            semaphore.signal()
+        }
+        semaphore.wait()
+        return detected
     }
 }
 
