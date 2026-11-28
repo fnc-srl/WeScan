@@ -20,10 +20,23 @@ enum CornerPosition {
 /// The `QuadrilateralView` is a simple `UIView` subclass that can draw a quadrilateral, and optionally edit it.
 final class QuadrilateralView: UIView {
     
+    /// #162 (fnc): maschera scura fuori dal documento. Layer separato dal
+    /// bordo: lo stroke deve seguire solo il quadrilatero, non anche il
+    /// rettangolo dei bounds (altrimenti appare il riquadro dei limiti
+    /// della foto attorno allo schermo).
+    private let maskLayer: CAShapeLayer = {
+        let layer = CAShapeLayer()
+        layer.fillColor = UIColor.black.cgColor
+        layer.strokeColor = nil
+        layer.isHidden = true
+        return layer
+    }()
+    
     private let quadLayer: CAShapeLayer = {
         let layer = CAShapeLayer()
         layer.strokeColor = UIColor.white.cgColor
         layer.lineWidth = 1.0
+        layer.fillColor = nil
         layer.opacity = 1.0
         layer.isHidden = true
         
@@ -49,7 +62,7 @@ final class QuadrilateralView: UIView {
             // documento e' scura (~35%), dentro resta nitido; il vecchio velo
             // bianco al 50% interno rendeva invisibile il riquadro sui
             // documenti chiari.
-            quadLayer.fillColor = editable ? UIColor(white: 0.0, alpha: 0.6).cgColor : UIColor(white: 0.0, alpha: WeScanUI.scanMaskAlpha).cgColor
+            maskLayer.fillColor = editable ? UIColor(white: 0.0, alpha: 0.6).cgColor : UIColor(white: 0.0, alpha: WeScanUI.scanMaskAlpha).cgColor
             guard let quad = quad else {
                 return
             }
@@ -82,7 +95,7 @@ final class QuadrilateralView: UIView {
             guard oldValue != isHighlighted else {
                 return
             }
-            quadLayer.fillColor = isHighlighted ? UIColor.clear.cgColor : UIColor(white: 0.0, alpha: 0.6).cgColor
+            maskLayer.fillColor = isHighlighted ? UIColor.clear.cgColor : UIColor(white: 0.0, alpha: 0.6).cgColor
             isHighlighted ? bringSubviewToFront(quadView) : sendSubviewToBack(quadView)
         }
     }
@@ -121,6 +134,7 @@ final class QuadrilateralView: UIView {
         addSubview(quadView)
         setupCornerViews()
         setupConstraints()
+        quadView.layer.addSublayer(maskLayer)
         quadView.layer.addSublayer(quadLayer)
     }
     
@@ -149,6 +163,7 @@ final class QuadrilateralView: UIView {
         }
         
         quadLayer.frame = bounds
+        maskLayer.frame = bounds
         if let quad = quad {
             drawQuadrilateral(quad: quad, animated: false)
         }
@@ -170,14 +185,14 @@ final class QuadrilateralView: UIView {
     }
     
     private func drawQuad(_ quad: Quadrilateral, animated: Bool) {
-        var path = quad.path
+        // #162 (fnc): il bordo (stroke) segue solo il quadrilatero; la
+        // maschera scura (fill) e' il rettangolo dei bounds meno il
+        // quadrilatero invertito. Due layer separati: cosi' non appare
+        // il riquadro dei limiti della foto attorno allo schermo.
+        let strokePath = quad.path
         
-        // #162 (fnc): in entrambe le modalita' il fill e' la maschera esterna
-        // (rettangolo dei bounds meno il quadrilatero invertito): dentro il
-        // documento resta nitido, fuori il layer applica il colore scuro.
-        path = path.reversing()
-        let rectPath = UIBezierPath(rect: bounds)
-        path.append(rectPath)
+        let maskPath = quad.path.reversing()
+        maskPath.append(UIBezierPath(rect: bounds))
         
         if animated == true {
             let pathAnimation = CABasicAnimation(keyPath: "path")
@@ -188,14 +203,18 @@ final class QuadrilateralView: UIView {
             // l'assegnazione del path deve essere visibile sul frame corrente.
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            quadLayer.path = path.cgPath
+            quadLayer.path = strokePath.cgPath
             quadLayer.isHidden = false
+            maskLayer.path = maskPath.cgPath
+            maskLayer.isHidden = false
             CATransaction.commit()
             return
         }
         
-        quadLayer.path = path.cgPath
+        quadLayer.path = strokePath.cgPath
         quadLayer.isHidden = false
+        maskLayer.path = maskPath.cgPath
+        maskLayer.isHidden = false
     }
     
     private func layoutCornerViews(forQuad quad: Quadrilateral) {
@@ -208,6 +227,8 @@ final class QuadrilateralView: UIView {
     func removeQuadrilateral() {
         quadLayer.path = nil
         quadLayer.isHidden = true
+        maskLayer.path = nil
+        maskLayer.isHidden = true
     }
     
     // MARK: - Actions
