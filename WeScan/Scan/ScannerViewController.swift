@@ -36,14 +36,14 @@ public final class ScannerViewController: UIViewController {
     
     private lazy var cancelButton: UIButton = {
         let button = UIButton()
-        button.setTitle(NSLocalizedString("wescan.scanning.cancel", tableName: nil, bundle: Bundle(for: ScannerViewController.self), value: "Annulla", comment: "The cancel button"), for: .normal)
+        button.setTitle(WeScanUI.cancelButtonTitle, for: .normal)
         button.translatesAutoresizingMaskIntoConstraints = false
         button.addTarget(self, action: #selector(cancelImageScannerController), for: .touchUpInside)
         return button
     }()
     
     private lazy var autoScanButton: UIBarButtonItem = {
-        let title = NSLocalizedString("wescan.scanning.auto", tableName: nil, bundle: Bundle(for: ScannerViewController.self), value: "Automatico", comment: "The auto button state")
+        let title = WeScanUI.autoLabel
         let button = UIBarButtonItem(title: title, style: .plain, target: self, action: #selector(toggleAutoScan))
         button.tintColor = .white
         
@@ -61,7 +61,11 @@ public final class ScannerViewController: UIViewController {
     /// #162 (fnc): istruzione per l'utente durante la scansione.
     private lazy var instructionLabel: UILabel = {
         let label = UILabel()
-        label.text = "Inquadra il documento nel riquadro"
+        // #162 (fnc): testo parametrizzato (WeScanUI.instructionText,
+        // impostabile dall'app host via plugin; nil = messaggio nascosto).
+        if let text = WeScanUI.instructionText {
+            label.text = text
+        }
         label.textColor = .white
         label.font = UIFont.systemFont(ofSize: 15, weight: .semibold)
         label.layer.shadowColor = UIColor.black.cgColor
@@ -84,7 +88,7 @@ public final class ScannerViewController: UIViewController {
     override public func viewDidLoad() {
         super.viewDidLoad()
         
-        title = NSLocalizedString("wescan.scanning.title", tableName: nil, bundle: Bundle(for: ScannerViewController.self), value: "Scansione documento", comment: "The title of the scanning screen")
+        title = WeScanUI.scanTitle
         view.backgroundColor = UIColor.black
         
         setupViews()
@@ -136,9 +140,10 @@ public final class ScannerViewController: UIViewController {
         view.layer.addSublayer(videoPreviewLayer)
         quadView.translatesAutoresizingMaskIntoConstraints = false
         quadView.editable = false
-        // #162 (fnc): bordo blu ad alto contrasto stile VisionKit.
-        quadView.strokeColor = UIColor.systemBlue.cgColor
-        quadView.strokeLineWidth = 3.0
+        // #162 (fnc): bordo ad alto contrasto stile VisionKit, parametrizzato.
+        quadView.strokeColor = WeScanUI.quadStrokeColor.cgColor
+        quadView.strokeLineWidth = WeScanUI.scanStrokeLineWidth
+        instructionLabel.isHidden = (WeScanUI.instructionText == nil)
         view.addSubview(quadView)
         view.addSubview(cancelButton)
         view.addSubview(shutterButton)
@@ -262,10 +267,10 @@ public final class ScannerViewController: UIViewController {
     @objc private func toggleAutoScan() {
         if CaptureSession.current.isAutoScanEnabled {
             CaptureSession.current.isAutoScanEnabled = false
-            autoScanButton.title = NSLocalizedString("wescan.scanning.manual", tableName: nil, bundle: Bundle(for: ScannerViewController.self), value: "Manuale", comment: "The manual button state")
+            autoScanButton.title = WeScanUI.manualLabel
         } else {
             CaptureSession.current.isAutoScanEnabled = true
-            autoScanButton.title = NSLocalizedString("wescan.scanning.auto", tableName: nil, bundle: Bundle(for: ScannerViewController.self), value: "Automatico", comment: "The auto button state")
+            autoScanButton.title = WeScanUI.autoLabel
         }
     }
     

@@ -49,7 +49,7 @@ final class QuadrilateralView: UIView {
             // documento e' scura (~35%), dentro resta nitido; il vecchio velo
             // bianco al 50% interno rendeva invisibile il riquadro sui
             // documenti chiari.
-            quadLayer.fillColor = editable ? UIColor(white: 0.0, alpha: 0.6).cgColor : UIColor(white: 0.0, alpha: 0.35).cgColor
+            quadLayer.fillColor = editable ? UIColor(white: 0.0, alpha: 0.6).cgColor : UIColor(white: 0.0, alpha: WeScanUI.scanMaskAlpha).cgColor
             guard let quad = quad else {
                 return
             }

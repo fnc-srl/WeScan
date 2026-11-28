@@ -1,0 +1,54 @@
+//
+//  WeScanUI.swift
+//  WeScan
+//
+//  Fork fnc-srl (2026). Configurazione UI esposta all'app host.
+//
+
+import UIKit
+
+/**
+ `WeScanUI` raccoglie i testi e i parametri visivi dell'interfaccia di scansione.
+ Tutti i valori hanno default italiani e sono sovrascrivibili dall'app host
+ (il plugin Cordova li imposta prima di presentare `ImageScannerController`).
+ Riferimenti: fnc-srl/ForfettAppMobile#162.
+ */
+public enum WeScanUI {
+
+    /// Titolo della schermata di scansione (barra di navigazione).
+    public static var scanTitle: String = "Scansione documento"
+
+    /// Pulsante di annullamento della scansione (in basso a sinistra).
+    public static var cancelButtonTitle: String = "Annulla"
+
+    /// Etichetta del toggle auto-scatto quando e' attivo.
+    public static var autoLabel: String = "Auto"
+
+    /// Etichetta del toggle auto-scatto quando e' disattivo.
+    public static var manualLabel: String = "Manuale"
+
+    /// Istruzione mostrata durante la scansione. `nil` = non mostrata.
+    public static var instructionText: String? = "Inquadra il documento nel riquadro"
+
+    /// Titolo della schermata di modifica del ritaglio.
+    public static var editTitle: String = "Modifica scansione"
+
+    /// Pulsante di conferma della modifica del ritaglio.
+    public static var nextLabel: String = "Avanti"
+
+    /// Titolo della schermata di ricontrollo.
+    public static var reviewTitle: String = "Ricontrollo"
+
+    /// Colore del bordo del riquadro (scansione e modifica).
+    public static var quadStrokeColor: UIColor =
+        UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1.0) // systemBlue
+
+    /// Spessore del bordo durante la scansione.
+    public static var scanStrokeLineWidth: CGFloat = 3.0
+
+    /// Spessore del bordo nella schermata di modifica.
+    public static var editStrokeLineWidth: CGFloat = 2.0
+
+    /// Opacita' della maschera scura fuori dal documento durante la scansione.
+    public static var scanMaskAlpha: CGFloat = 0.35
+}

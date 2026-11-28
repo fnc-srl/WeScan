@@ -31,14 +31,14 @@ final class EditScanViewController: UIViewController {
     }()
     
     private lazy var nextButton: UIBarButtonItem = {
-        let title = NSLocalizedString("wescan.edit.button.next", tableName: nil, bundle: Bundle(for: EditScanViewController.self), value: "Avanti", comment: "A generic next button")
+        let title = WeScanUI.nextLabel
         let button = UIBarButtonItem(title: title, style: .plain, target: self, action: #selector(pushReviewController))
         button.tintColor = navigationController?.navigationBar.tintColor
         return button
     }()
     
     private lazy var cancelButton: UIBarButtonItem = {
-        let title = NSLocalizedString("wescan.scanning.cancel", tableName: nil, bundle: Bundle(for: EditScanViewController.self), value: "Annulla", comment: "A generic cancel button")
+        let title = WeScanUI.cancelButtonTitle
         let button = UIBarButtonItem(title: title, style: .plain, target: self, action: #selector(cancelButtonTapped))
         button.tintColor = navigationController?.navigationBar.tintColor
         return button
@@ -72,11 +72,10 @@ final class EditScanViewController: UIViewController {
         
         setupViews()
         setupConstraints()
-        title = NSLocalizedString("wescan.edit.title", tableName: nil, bundle: Bundle(for: EditScanViewController.self), value: "Modifica scansione", comment: "The title of the EditScanViewController")
-        // #162 (fnc): maniglie e bordo blu anche in modifica, coerenti con
-        // la schermata di scansione.
-        quadView.strokeColor = UIColor.systemBlue.cgColor
-        quadView.strokeLineWidth = 2.0
+        title = WeScanUI.editTitle
+        // #162 (fnc): maniglie e bordo coerenti con la scansione, parametrizzati.
+        quadView.strokeColor = WeScanUI.quadStrokeColor.cgColor
+        quadView.strokeLineWidth = WeScanUI.editStrokeLineWidth
         navigationItem.rightBarButtonItem = nextButton
         if let firstVC = self.navigationController?.viewControllers.first, firstVC == self {
             navigationItem.leftBarButtonItem = cancelButton
