@@ -45,7 +45,11 @@ final class QuadrilateralView: UIView {
     public var editable = false {
         didSet {
             cornerViews(hidden: !editable)
-            quadLayer.fillColor = editable ? UIColor(white: 0.0, alpha: 0.6).cgColor : UIColor(white: 1.0, alpha: 0.5).cgColor
+            // #162 (fnc): stile VisionKit — in scansione l'area esterna al
+            // documento e' scura (~35%), dentro resta nitido; il vecchio velo
+            // bianco al 50% interno rendeva invisibile il riquadro sui
+            // documenti chiari.
+            quadLayer.fillColor = editable ? UIColor(white: 0.0, alpha: 0.6).cgColor : UIColor(white: 0.0, alpha: 0.35).cgColor
             guard let quad = quad else {
                 return
             }
@@ -62,6 +66,14 @@ final class QuadrilateralView: UIView {
             topRightCornerView.strokeColor = strokeColor
             bottomRightCornerView.strokeColor = strokeColor
             bottomLeftCornerView.strokeColor = strokeColor
+        }
+    }
+    
+    /// #162 (fnc): spessore del bordo del quadrilatero. Restituisce il
+    /// contrasto necessario sui documenti chiari (3pt in scansione, blu).
+    public var strokeLineWidth: CGFloat = 1.0 {
+        didSet {
+            quadLayer.lineWidth = strokeLineWidth
         }
     }
     
@@ -160,11 +172,12 @@ final class QuadrilateralView: UIView {
     private func drawQuad(_ quad: Quadrilateral, animated: Bool) {
         var path = quad.path
         
-        if editable {
-            path = path.reversing()
-            let rectPath = UIBezierPath(rect: bounds)
-            path.append(rectPath)
-        }
+        // #162 (fnc): in entrambe le modalita' il fill e' la maschera esterna
+        // (rettangolo dei bounds meno il quadrilatero invertito): dentro il
+        // documento resta nitido, fuori il layer applica il colore scuro.
+        path = path.reversing()
+        let rectPath = UIBezierPath(rect: bounds)
+        path.append(rectPath)
         
         if animated == true {
             let pathAnimation = CABasicAnimation(keyPath: "path")
