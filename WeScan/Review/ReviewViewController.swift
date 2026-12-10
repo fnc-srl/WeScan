@@ -111,10 +111,7 @@ final class ReviewViewController: UIViewController {
             UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil)
         ]
 
-        // The enhance button only exists when an enhanced scan was produced.
-        if enhancedImageIsAvailable {
-            items.append(enhanceButton)
-        }
+        // Keep the original colour scan: the monochrome enhancement is not offered.
         items.append(rotateButton)
         items.append(UIBarButtonItem(barButtonSystemItem: .fixedSpace, target: nil, action: nil))
 
