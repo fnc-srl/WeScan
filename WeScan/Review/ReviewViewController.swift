@@ -39,6 +39,15 @@ final class ReviewViewController: UIViewController {
         button.tintColor = .white
         return button
     }()
+
+    /// #1 (fnc): reopens the corner editor on the original capture. Always available,
+    /// so the direct capture -> review path can still be corrected when the detection
+    /// was imprecise.
+    private lazy var editCropButton: UIBarButtonItem = {
+        let button = UIBarButtonItem(title: WeScanUI.editCropLabel, style: .plain, target: self, action: #selector(editCrop))
+        button.tintColor = .white
+        return button
+    }()
     
     private lazy var doneButton: UIBarButtonItem = {
         let button = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(finishScan))
@@ -46,7 +55,9 @@ final class ReviewViewController: UIViewController {
         return button
     }()
     
-    private let results: ImageScannerResults
+    /// Results currently displayed. #1 (fnc): replaced by the corner editor when the
+    /// user adjusts the crop from this screen.
+    private var results: ImageScannerResults
     
     // MARK: - Life Cycle
     
@@ -75,10 +86,9 @@ final class ReviewViewController: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         
-        // We only show the toolbar (with the enhance button) if the enhanced image is available.
-        if enhancedImageIsAvailable {
-            navigationController?.setToolbarHidden(false, animated: true)
-        }
+        // #1 (fnc): the toolbar holds «Modifica ritaglio» (and, when available, the
+        // enhance/rotate actions), so it is always shown on the review screen.
+        navigationController?.setToolbarHidden(false, animated: true)
     }
     
     override func viewWillDisappear(_ animated: Bool) {
@@ -93,13 +103,22 @@ final class ReviewViewController: UIViewController {
     }
     
     private func setupToolbar() {
-        guard enhancedImageIsAvailable else { return }
-        
         navigationController?.toolbar.barStyle = .blackTranslucent
-        
-        let fixedSpace = UIBarButtonItem(barButtonSystemItem: .fixedSpace, target: nil, action: nil)
-        let flexibleSpace = UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil)
-        toolbarItems = [fixedSpace, enhanceButton, flexibleSpace, rotateButton, fixedSpace]
+
+        var items: [UIBarButtonItem] = [
+            UIBarButtonItem(barButtonSystemItem: .fixedSpace, target: nil, action: nil),
+            editCropButton,
+            UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil)
+        ]
+
+        // The enhance button only exists when an enhanced scan was produced.
+        if enhancedImageIsAvailable {
+            items.append(enhanceButton)
+        }
+        items.append(rotateButton)
+        items.append(UIBarButtonItem(barButtonSystemItem: .fixedSpace, target: nil, action: nil))
+
+        toolbarItems = items
     }
     
     private func setupConstraints() {
@@ -156,6 +175,30 @@ final class ReviewViewController: UIViewController {
         }
         
         reloadImage()
+    }
+
+    /// #1 (fnc): opens the corner editor on the original capture. Confirming there
+    /// returns to this review with the corrected crop; going back leaves the
+    /// displayed results untouched.
+    @objc private func editCrop() {
+        guard let navigationController = navigationController else { return }
+
+        let editViewController = EditScanViewController(image: results.originalScan.image,
+                                                       quad: results.detectedRectangle,
+                                                       rotateImage: false) { [weak self] newResults in
+            guard let self = self else { return }
+
+            self.results = newResults
+            self.enhancedImageIsAvailable = newResults.enhancedScan != nil
+            if !self.enhancedImageIsAvailable {
+                self.isCurrentlyDisplayingEnhancedImage = false
+            }
+            self.setupToolbar()
+            self.reloadImage()
+            self.navigationController?.popViewController(animated: true)
+        }
+
+        navigationController.pushViewController(editViewController, animated: true)
     }
     
     @objc private func finishScan() {

@@ -152,14 +152,19 @@ public final class ScannerViewController: UIViewController {
     }
     
     private func setupNavigationBar() {
-        navigationItem.setLeftBarButton(flashButton, animated: false)
-        navigationItem.setRightBarButton(autoScanButton, animated: false)
-        
-        if UIImagePickerController.isFlashAvailable(for: .rear) == false {
-            let flashOffImage = UIImage(systemName: "bolt.slash.fill", named: "flashUnavailable", in: Bundle(for: ScannerViewController.self), compatibleWith: nil)
-            flashButton.image = flashOffImage
-            flashButton.tintColor = UIColor.lightGray
+        // #1 (fnc): the torch command can be removed by the host app. The default
+        // keeps the previous behaviour of every existing consumer of the fork.
+        if WeScanUI.showsFlashControl {
+            navigationItem.setLeftBarButton(flashButton, animated: false)
+
+            if UIImagePickerController.isFlashAvailable(for: .rear) == false {
+                let flashOffImage = UIImage(systemName: "bolt.slash.fill", named: "flashUnavailable", in: Bundle(for: ScannerViewController.self), compatibleWith: nil)
+                flashButton.image = flashOffImage
+                flashButton.tintColor = UIColor.lightGray
+            }
         }
+
+        navigationItem.setRightBarButton(autoScanButton, animated: false)
     }
     
     private func setupConstraints() {
@@ -321,10 +326,21 @@ extension ScannerViewController: RectangleDetectionDelegateProtocol {
     
     func captureSessionManager(_ captureSessionManager: CaptureSessionManager, didCapturePicture picture: UIImage, withQuad quad: Quadrilateral?) {
         activityIndicator.stopAnimating()
-        
-        let editVC = EditScanViewController(image: picture, quad: quad)
-        navigationController?.pushViewController(editVC, animated: false)
-        
+
+        // #1 (fnc): one tap (manual or automatic) leads straight to the review.
+        // The crop is computed here with the same geometry the corner editor used,
+        // so orientation, crop and enhanced image are unchanged; when no quad was
+        // detected the default rectangle is used, as the editor did before.
+        let image = picture.applyingPortraitOrientation()
+        do {
+            let results = try ImageScannerResults.build(image: image, quad: quad)
+            navigationController?.pushViewController(ReviewViewController(results: results), animated: false)
+        } catch {
+            if let imageScannerController = navigationController as? ImageScannerController {
+                imageScannerController.imageScannerDelegate?.imageScannerController(imageScannerController, didFailWithError: error)
+            }
+        }
+
         shutterButton.isUserInteractionEnabled = true
     }
     

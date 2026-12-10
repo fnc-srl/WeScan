@@ -39,6 +39,14 @@ public enum WeScanUI {
     /// Titolo della schermata di ricontrollo.
     public static var reviewTitle: String = "Ricontrollo"
 
+    /// Pulsante della revisione che riapre l'editor degli angoli.
+    public static var editCropLabel: String = "Modifica ritaglio"
+
+    /// Comando torcia nella schermata di scansione. `false` lo rimuove del tutto
+    /// (nessun pulsante, torcia mai accesa dall'interfaccia). Default `true`:
+    /// il comportamento delle app che usano gia' il fork resta invariato.
+    public static var showsFlashControl: Bool = true
+
     /// Colore del bordo del riquadro (scansione e modifica).
     public static var quadStrokeColor: UIColor =
         UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1.0) // systemBlue

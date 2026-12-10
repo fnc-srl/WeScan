@@ -38,8 +38,11 @@ public protocol ImageScannerControllerDelegate: NSObjectProtocol {
 /// A view controller that manages the full flow for scanning documents.
 /// The `ImageScannerController` class is meant to be presented. It consists of a series of 3 different screens which guide the user:
 /// 1. Uses the camera to capture an image with a rectangle that has been detected.
-/// 2. Edit the detected rectangle.
-/// 3. Review the cropped down version of the rectangle.
+/// 2. Review the cropped down version of the rectangle.
+/// 3. Optionally edit the detected rectangle, from the review screen.
+///
+/// #1 (fnc): the corner editor is no longer a mandatory step; retaking the photo
+/// is the navigation back action of the review screen.
 public final class ImageScannerController: UINavigationController {
     
     /// The object that acts as the delegate of the `ImageScannerController`.
@@ -202,5 +205,64 @@ public struct ImageScannerResults {
         self.enhancedScan = enhancedScan
         
         self.doesUserPreferEnhancedScan = doesUserPreferEnhancedScan
+    }
+}
+
+// #1 (fnc): costruzione dei risultati condivisa fra il percorso diretto
+// acquisizione -> revisione e l'editor angoli aperto dalla revisione. La
+// geometria del ritaglio e il miglioramento restano quelli gia' usati dal
+// fork: nessuna modifica a precisione del ritaglio, orientamento o OCR.
+extension ImageScannerResults {
+
+    /// Ritaglio prospettico e immagine migliorata di `image` secondo `quad`.
+    ///
+    /// - Parameters:
+    ///   - image: immagine gia' orientata in portrait, nelle cui coordinate e'
+    ///     espresso `quad` (come in `EditScanViewController`).
+    ///   - quad: quadrilatero in coordinate immagine; `nil` ricade sul
+    ///     rettangolo di default usato dall'editor (90% dell'immagine), cosi'
+    ///     un documento non rilevato resta acquisibile come prima.
+    /// - Returns: i risultati con scansione originale, ritagliata e migliorata.
+    static func build(image: UIImage, quad: Quadrilateral?) throws -> ImageScannerResults {
+        let quad = quad ?? defaultQuad(forImage: image)
+
+        guard let ciImage = CIImage(image: image) else {
+            throw ImageScannerControllerError.ciImageCreation
+        }
+
+        let cgOrientation = CGImagePropertyOrientation(image.imageOrientation)
+        let orientedImage = ciImage.oriented(forExifOrientation: Int32(cgOrientation.rawValue))
+
+        // Cropped Image
+        var cartesianScaledQuad = quad.toCartesian(withHeight: image.size.height)
+        cartesianScaledQuad.reorganize()
+
+        let filteredImage = orientedImage.applyingFilter("CIPerspectiveCorrection", parameters: [
+            "inputTopLeft": CIVector(cgPoint: cartesianScaledQuad.bottomLeft),
+            "inputTopRight": CIVector(cgPoint: cartesianScaledQuad.bottomRight),
+            "inputBottomLeft": CIVector(cgPoint: cartesianScaledQuad.topLeft),
+            "inputBottomRight": CIVector(cgPoint: cartesianScaledQuad.topRight)
+        ])
+
+        let croppedImage = UIImage.from(ciImage: filteredImage)
+        // Enhanced Image
+        let enhancedImage = filteredImage.applyingAdaptiveThreshold()?.withFixedOrientation()
+        let enhancedScan = enhancedImage.flatMap { ImageScannerScan(image: $0) }
+
+        return ImageScannerResults(detectedRectangle: quad,
+                                   originalScan: ImageScannerScan(image: image),
+                                   croppedScan: ImageScannerScan(image: croppedImage),
+                                   enhancedScan: enhancedScan)
+    }
+
+    /// Rettangolo centrato che copre il 90% dell'immagine, usato quando la
+    /// rilevazione non produce quadrilateri.
+    static func defaultQuad(forImage image: UIImage) -> Quadrilateral {
+        let topLeft = CGPoint(x: image.size.width * 0.05, y: image.size.height * 0.05)
+        let topRight = CGPoint(x: image.size.width * 0.95, y: image.size.height * 0.05)
+        let bottomRight = CGPoint(x: image.size.width * 0.95, y: image.size.height * 0.95)
+        let bottomLeft = CGPoint(x: image.size.width * 0.05, y: image.size.height * 0.95)
+
+        return Quadrilateral(topLeft: topLeft, topRight: topRight, bottomRight: bottomRight, bottomLeft: bottomLeft)
     }
 }

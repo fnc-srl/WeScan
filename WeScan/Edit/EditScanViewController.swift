@@ -54,12 +54,18 @@ final class EditScanViewController: UIViewController {
     
     private var quadViewWidthConstraint = NSLayoutConstraint()
     private var quadViewHeightConstraint = NSLayoutConstraint()
+
+    /// #1 (fnc): when the editor is opened from the review screen the new results
+    /// are handed back to it instead of pushing a second review. `nil` keeps the
+    /// original behaviour (editor as a step of the camera flow).
+    private let onFinish: ((ImageScannerResults) -> Void)?
     
     // MARK: - Life Cycle
     
-    init(image: UIImage, quad: Quadrilateral?, rotateImage: Bool = true) {
+    init(image: UIImage, quad: Quadrilateral?, rotateImage: Bool = true, onFinish: ((ImageScannerResults) -> Void)? = nil) {
         self.image = rotateImage ? image.applyingPortraitOrientation() : image
-        self.quad = quad ?? EditScanViewController.defaultQuad(forImage: image)
+        self.quad = quad ?? ImageScannerResults.defaultQuad(forImage: image)
+        self.onFinish = onFinish
         super.init(nibName: nil, bundle: nil)
     }
     
@@ -140,39 +146,33 @@ final class EditScanViewController: UIViewController {
     }
     
     @objc func pushReviewController() {
-        guard let quad = quadView.quad,
-            let ciImage = CIImage(image: image) else {
-                if let imageScannerController = navigationController as? ImageScannerController {
-                    let error = ImageScannerControllerError.ciImageCreation
-                    imageScannerController.imageScannerDelegate?.imageScannerController(imageScannerController, didFailWithError: error)
-                }
-                return
+        guard let quad = quadView.quad else {
+            if let imageScannerController = navigationController as? ImageScannerController {
+                let error = ImageScannerControllerError.ciImageCreation
+                imageScannerController.imageScannerDelegate?.imageScannerController(imageScannerController, didFailWithError: error)
+            }
+            return
         }
-        let cgOrientation = CGImagePropertyOrientation(image.imageOrientation)
-        let orientedImage = ciImage.oriented(forExifOrientation: Int32(cgOrientation.rawValue))
+
         let scaledQuad = quad.scale(quadView.bounds.size, image.size)
         self.quad = scaledQuad
-        
-        // Cropped Image
-        var cartesianScaledQuad = scaledQuad.toCartesian(withHeight: image.size.height)
-        cartesianScaledQuad.reorganize()
-        
-        let filteredImage = orientedImage.applyingFilter("CIPerspectiveCorrection", parameters: [
-            "inputTopLeft": CIVector(cgPoint: cartesianScaledQuad.bottomLeft),
-            "inputTopRight": CIVector(cgPoint: cartesianScaledQuad.bottomRight),
-            "inputBottomLeft": CIVector(cgPoint: cartesianScaledQuad.topLeft),
-            "inputBottomRight": CIVector(cgPoint: cartesianScaledQuad.topRight)
-        ])
-        
-        let croppedImage = UIImage.from(ciImage: filteredImage)
-        // Enhanced Image
-        let enhancedImage = filteredImage.applyingAdaptiveThreshold()?.withFixedOrientation()
-        let enhancedScan = enhancedImage.flatMap { ImageScannerScan(image: $0) }
-        
-        let results = ImageScannerResults(detectedRectangle: scaledQuad, originalScan: ImageScannerScan(image: image), croppedScan: ImageScannerScan(image: croppedImage), enhancedScan: enhancedScan)
-        
-        let reviewViewController = ReviewViewController(results: results)
-        navigationController?.pushViewController(reviewViewController, animated: true)
+
+        do {
+            // #1 (fnc): same crop/enhancement pipeline as the direct capture path.
+            let results = try ImageScannerResults.build(image: image, quad: scaledQuad)
+
+            if let onFinish = onFinish {
+                // Opened from the review: hand the new results back and let it pop us.
+                onFinish(results)
+                return
+            }
+
+            navigationController?.pushViewController(ReviewViewController(results: results), animated: true)
+        } catch {
+            if let imageScannerController = navigationController as? ImageScannerController {
+                imageScannerController.imageScannerDelegate?.imageScannerController(imageScannerController, didFailWithError: error)
+            }
+        }
     }
     
     private func displayQuad() {
@@ -192,18 +192,6 @@ final class EditScanViewController: UIViewController {
         let frame = AVMakeRect(aspectRatio: image.size, insideRect: imageView.bounds)
         quadViewWidthConstraint.constant = frame.size.width
         quadViewHeightConstraint.constant = frame.size.height
-    }
-    
-    /// Generates a `Quadrilateral` object that's centered and 90% of the size of the passed in image.
-    private static func defaultQuad(forImage image: UIImage) -> Quadrilateral {
-        let topLeft = CGPoint(x: image.size.width * 0.05, y: image.size.height * 0.05)
-        let topRight = CGPoint(x: image.size.width * 0.95, y: image.size.height * 0.05)
-        let bottomRight = CGPoint(x: image.size.width * 0.95, y: image.size.height * 0.95)
-        let bottomLeft = CGPoint(x: image.size.width * 0.05, y: image.size.height * 0.95)
-        
-        let quad = Quadrilateral(topLeft: topLeft, topRight: topRight, bottomRight: bottomRight, bottomLeft: bottomLeft)
-        
-        return quad
     }
     
 }
