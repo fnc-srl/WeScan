@@ -47,6 +47,13 @@ public enum WeScanUI {
     /// il comportamento delle app che usano gia' il fork resta invariato.
     public static var showsFlashControl: Bool = true
 
+    /// Comando che ruota la FOTO nella schermata di ricontrollo. `false` lo rimuove
+    /// del tutto: il pulsante non esiste piu' e nessuna rotazione viene richiesta,
+    /// mentre l'orientamento della foto consegnata (crop, EXIF, input OCR) resta
+    /// quello prodotto dall'acquisizione. Default `true`: le app che usano gia' il
+    /// fork mantengono il comando e il comportamento invariati.
+    public static var showsRotateControl: Bool = true
+
     /// Colore del bordo del riquadro (scansione e modifica).
     public static var quadStrokeColor: UIColor =
         UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1.0) // systemBlue

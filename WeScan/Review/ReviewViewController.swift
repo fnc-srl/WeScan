@@ -112,8 +112,14 @@ final class ReviewViewController: UIViewController {
         ]
 
         // Keep the original colour scan: the monochrome enhancement is not offered.
-        items.append(rotateButton)
-        items.append(UIBarButtonItem(barButtonSystemItem: .fixedSpace, target: nil, action: nil))
+        // The rotate-photo action is caller-configurable: `WeScanUI.showsRotateControl`
+        // `false` leaves the toolbar without it, and `finishScan` then applies no
+        // rotation at all (the angle stays 0), so the delivered crop/orientation and
+        // the OCR input are exactly the captured ones.
+        if WeScanUI.showsRotateControl {
+            items.append(rotateButton)
+            items.append(UIBarButtonItem(barButtonSystemItem: .fixedSpace, target: nil, action: nil))
+        }
 
         toolbarItems = items
     }
