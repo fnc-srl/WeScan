@@ -253,7 +253,7 @@ extension ImageScannerResults {
         // A wrong direction can leave the text upside down (180 degrees), which is
         // deliberately outside this geometric correction: no OCR/orientation guess.
         let cardRotation: Measurement<UnitAngle>? = normalizeCard && rawCrop.size.height > rawCrop.size.width
-            ? Measurement(value: CaptureSession.current.editImageOrientation == .right ? -90.0 : 90.0, unit: .degrees)
+            ? Measurement(value: CaptureSession.current.editImageOrientation == .right ? 90.0 : -90.0, unit: .degrees)
             : nil
         let croppedImage = cardRotation.flatMap { rawCrop.rotated(by: $0) } ?? rawCrop
         // Keep the optional enhanced image consistent with the displayed crop.
