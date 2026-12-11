@@ -224,6 +224,9 @@ extension ImageScannerResults {
     ///     un documento non rilevato resta acquisibile come prima.
     /// - Returns: i risultati con scansione originale, ritagliata e migliorata.
     static func build(image: UIImage, quad: Quadrilateral?) throws -> ImageScannerResults {
+        // Only a detected/edited card has usable document geometry. Do not infer the
+        // orientation of a card from the portrait full-frame fallback.
+        let normalizeCard = WeScanUI.normalizesCardOrientation && quad != nil
         let quad = quad ?? defaultQuad(forImage: image)
 
         guard let ciImage = CIImage(image: image) else {
@@ -244,9 +247,23 @@ extension ImageScannerResults {
             "inputBottomRight": CIVector(cgPoint: cartesianScaledQuad.topRight)
         ])
 
-        let croppedImage = UIImage.from(ciImage: filteredImage)
-        // Enhanced Image
-        let enhancedImage = filteredImage.applyingAdaptiveThreshold()?.withFixedOrientation()
+        let rawCrop = UIImage.from(ciImage: filteredImage)
+        // A card must have its long edge horizontal. The device orientation only
+        // chooses the quarter-turn direction; it must not rotate a landscape crop.
+        // A wrong direction can leave the text upside down (180 degrees), which is
+        // deliberately outside this geometric correction: no OCR/orientation guess.
+        let cardRotation: Measurement<UnitAngle>? = normalizeCard && rawCrop.size.height > rawCrop.size.width
+            ? Measurement(value: CaptureSession.current.editImageOrientation == .right ? -90.0 : 90.0, unit: .degrees)
+            : nil
+        let croppedImage = cardRotation.flatMap { rawCrop.rotated(by: $0) } ?? rawCrop
+        // Keep the optional enhanced image consistent with the displayed crop.
+        // Generic documents retain the fork's existing sensor-based behaviour.
+        let enhancedImage = filteredImage.applyingAdaptiveThreshold().map { enhanced in
+            if normalizeCard {
+                return cardRotation.flatMap { enhanced.rotated(by: $0) } ?? enhanced
+            }
+            return enhanced.withFixedOrientation()
+        }
         let enhancedScan = enhancedImage.flatMap { ImageScannerScan(image: $0) }
 
         return ImageScannerResults(detectedRectangle: quad,

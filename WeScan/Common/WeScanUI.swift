@@ -54,6 +54,11 @@ public enum WeScanUI {
     /// fork mantengono il comando e il comportamento invariati.
     public static var showsRotateControl: Bool = true
 
+    /// Tessere: porta il lato lungo del ritaglio in orizzontale prima della revisione.
+    /// Non modifica originale/angoli e non riconosce testo capovolto di 180 gradi.
+    /// Default false: documenti generici e altri utilizzatori restano invariati.
+    public static var normalizesCardOrientation: Bool = false
+
     /// Colore del bordo del riquadro (scansione e modifica).
     public static var quadStrokeColor: UIColor =
         UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1.0) // systemBlue
