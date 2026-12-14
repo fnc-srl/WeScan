@@ -47,7 +47,9 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
     
     private let videoPreviewLayer: AVCaptureVideoPreviewLayer
     private let captureSession = AVCaptureSession()
-    private let sessionQueue = DispatchQueue(label: "wescan_capture_session_queue")
+    /// Shared serial queue across scanner instances so a previous session's `stopRunning()`
+    /// always finishes before a chained next-side scan calls `startRunning()`.
+    private static let sessionQueue = DispatchQueue(label: "wescan_capture_session_queue")
     private let captureStateLock = NSLock()
     private let rectangleFunnel = RectangleFeaturesFunnel()
     weak var delegate: RectangleDetectionDelegateProtocol?
@@ -145,7 +147,7 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
             captureStateLock.unlock()
             rectangleFunnel.currentAutoScanPassCount = 0
             lastDetectedQuad = nil
-            sessionQueue.async { [captureSession] in
+            CaptureSessionManager.sessionQueue.async { [captureSession] in
                 if !captureSession.isRunning {
                     captureSession.startRunning()
                 }
@@ -166,7 +168,7 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
         captureStateLock.lock()
         isDetecting = false
         captureStateLock.unlock()
-        sessionQueue.async { [captureSession] in
+        CaptureSessionManager.sessionQueue.async { [captureSession] in
             if captureSession.isRunning {
                 captureSession.stopRunning()
             }
@@ -363,7 +365,10 @@ extension CaptureSessionManager: AVCapturePhotoCaptureDelegate {
         isDetecting = false
         captureStateLock.unlock()
         rectangleFunnel.currentAutoScanPassCount = 0
-        delegate?.didStartCapturingPicture(for: self)
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.delegate?.didStartCapturingPicture(for: self)
+        }
         
         if let sampleBuffer = photoSampleBuffer,
             let imageData = AVCapturePhotoOutput.jpegPhotoDataRepresentation(forJPEGSampleBuffer: sampleBuffer, previewPhotoSampleBuffer: nil) {
@@ -400,7 +405,10 @@ extension CaptureSessionManager: AVCapturePhotoCaptureDelegate {
         isDetecting = false
         captureStateLock.unlock()
         rectangleFunnel.currentAutoScanPassCount = 0
-        delegate?.didStartCapturingPicture(for: self)
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.delegate?.didStartCapturingPicture(for: self)
+        }
         
         if let imageData = photo.fileDataRepresentation() {
             completeImageCapture(with: imageData)
