@@ -67,6 +67,8 @@ public enum WeScanUI {
     /// Default false: documenti generici e altri utilizzatori restano invariati.
     public static var normalizesCardOrientation: Bool = false
 
+    public static var isPassportCapture = false
+
     /// Colore del bordo del riquadro (scansione e modifica).
     public static var quadStrokeColor: UIColor =
         UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1.0) // systemBlue

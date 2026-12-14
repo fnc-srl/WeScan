@@ -20,6 +20,33 @@ public final class ScannerViewController: UIViewController {
     
     /// The view that draws the detected rectangles.
     private let quadView = QuadrilateralView()
+
+    private let passportGuide = CAShapeLayer()
+
+    private var passportFrame: CGRect {
+        let pageRatio: CGFloat = 125 / 88
+        let widthFraction: CGFloat = 0.84
+        let heightFraction: CGFloat = 0.8
+        let bounds = videoPreviewLayer.bounds
+        let width = min(bounds.width * widthFraction, bounds.height * heightFraction * pageRatio)
+        let height = width / pageRatio
+
+        return CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2, width: width, height: height)
+    }
+
+    private func passportQuad(for image: UIImage) -> Quadrilateral {
+        let bounds = videoPreviewLayer.bounds
+        let scale = max(bounds.width / image.size.width, bounds.height / image.size.height)
+        let width = passportFrame.width / scale
+        let height = passportFrame.height / scale
+        let left = (image.size.width - width) / 2
+        let top = (image.size.height - height) / 2
+
+        return Quadrilateral(topLeft: CGPoint(x: left, y: top),
+                             topRight: CGPoint(x: left + width, y: top),
+                             bottomRight: CGPoint(x: left + width, y: top + height),
+                             bottomLeft: CGPoint(x: left, y: top + height))
+    }
         
     /// Whether flash is enabled
     private var flashEnabled = false
@@ -131,6 +158,10 @@ public final class ScannerViewController: UIViewController {
         super.viewDidLayoutSubviews()
         
         videoPreviewLayer.frame = view.layer.bounds
+        if WeScanUI.isPassportCapture {
+            passportGuide.frame = videoPreviewLayer.frame
+            passportGuide.path = UIBezierPath(rect: passportFrame).cgPath
+        }
     }
     
     override public func viewWillDisappear(_ animated: Bool) {
@@ -160,6 +191,12 @@ public final class ScannerViewController: UIViewController {
         quadView.strokeLineWidth = WeScanUI.scanStrokeLineWidth
         instructionLabel.isHidden = (WeScanUI.instructionText == nil)
         view.addSubview(quadView)
+        if WeScanUI.isPassportCapture {
+            passportGuide.fillColor = UIColor.clear.cgColor
+            passportGuide.strokeColor = UIColor.white.cgColor
+            passportGuide.lineWidth = WeScanUI.scanStrokeLineWidth
+            view.layer.addSublayer(passportGuide)
+        }
         view.addSubview(cancelButton)
         view.addSubview(shutterButton)
         view.addSubview(activityIndicator)
@@ -342,7 +379,9 @@ extension ScannerViewController: RectangleDetectionDelegateProtocol {
         // detected the default rectangle is used, as the editor did before.
         let image = picture.applyingPortraitOrientation()
         do {
-            let results = try ImageScannerResults.build(image: image, quad: quad)
+            // Vision can detect the entire open booklet instead of the data page.
+            let page = WeScanUI.isPassportCapture ? passportQuad(for: image) : quad
+            let results = try ImageScannerResults.build(image: image, quad: page)
             navigationController?.pushViewController(ReviewViewController(results: results), animated: false)
         } catch {
             if let imageScannerController = navigationController as? ImageScannerController {
@@ -354,6 +393,10 @@ extension ScannerViewController: RectangleDetectionDelegateProtocol {
     }
     
     func captureSessionManager(_ captureSessionManager: CaptureSessionManager, didDetectQuad quad: Quadrilateral?, _ imageSize: CGSize) {
+        if WeScanUI.isPassportCapture {
+            return
+        }
+
         guard let quad = quad else {
             // If no quad has been detected, we remove the currently displayed on on the quadView.
             quadView.removeQuadrilateral()

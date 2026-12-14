@@ -247,7 +247,8 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
                     return
                 }
                 
-                if result == .showAndAutoScan, CaptureSession.current.isAutoScanEnabled, !CaptureSession.current.isEditing {
+                if result == .showAndAutoScan, !WeScanUI.isPassportCapture,
+                   CaptureSession.current.isAutoScanEnabled, !CaptureSession.current.isEditing {
                     strongSelf.capturePhoto()
                 }
             }
