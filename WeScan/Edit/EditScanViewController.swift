@@ -32,15 +32,15 @@ final class EditScanViewController: UIViewController {
     
     private lazy var nextButton: UIBarButtonItem = {
         let title = WeScanUI.nextLabel
-        let button = UIBarButtonItem(title: title, style: .plain, target: self, action: #selector(pushReviewController))
-        button.tintColor = navigationController?.navigationBar.tintColor
+        let button = UIBarButtonItem(title: title, style: .done, target: self, action: #selector(pushReviewController))
+        button.tintColor = .white
         return button
     }()
     
     private lazy var cancelButton: UIBarButtonItem = {
         let title = WeScanUI.cancelButtonTitle
         let button = UIBarButtonItem(title: title, style: .plain, target: self, action: #selector(cancelButtonTapped))
-        button.tintColor = navigationController?.navigationBar.tintColor
+        button.tintColor = .white
         return button
     }()
     

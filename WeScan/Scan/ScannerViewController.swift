@@ -58,16 +58,17 @@ public final class ScannerViewController: UIViewController {
         return button
     }()
     
-    /// #162 (fnc): istruzione per l'utente durante la scansione.
+    /// #162 (fnc): istruzione per l'utente durante la scansione (multi-riga centrata).
     private lazy var instructionLabel: UILabel = {
         let label = UILabel()
-        // #162 (fnc): testo parametrizzato (WeScanUI.instructionText,
-        // impostabile dall'app host via plugin; nil = messaggio nascosto).
         if let text = WeScanUI.instructionText {
             label.text = text
         }
         label.textColor = .white
         label.font = UIFont.systemFont(ofSize: 15, weight: .semibold)
+        label.textAlignment = .center
+        label.numberOfLines = 0
+        label.lineBreakMode = .byWordWrapping
         label.layer.shadowColor = UIColor.black.cgColor
         label.layer.shadowOpacity = 0.8
         label.layer.shadowRadius = 3.0
@@ -85,10 +86,15 @@ public final class ScannerViewController: UIViewController {
 
     // MARK: - Life Cycle
 
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
     override public func viewDidLoad() {
         super.viewDidLoad()
         
         title = WeScanUI.scanTitle
+        navigationItem.backBarButtonItem = UIBarButtonItem(title: "", style: .plain, target: nil, action: nil)
         view.backgroundColor = UIColor.black
         
         setupViews()
@@ -107,11 +113,18 @@ public final class ScannerViewController: UIViewController {
         setNeedsStatusBarAppearanceUpdate()
         
         CaptureSession.current.isEditing = false
+        if !WeScanUI.showsAutoScanControl {
+            CaptureSession.current.isAutoScanEnabled = true
+        }
+        instructionLabel.text = WeScanUI.instructionText
+        instructionLabel.isHidden = (WeScanUI.instructionText == nil)
         quadView.removeQuadrilateral()
         captureSessionManager?.start()
         UIApplication.shared.isIdleTimerDisabled = true
         
-        navigationController?.navigationBar.barStyle = .blackTranslucent
+        if !(navigationController is ImageScannerController) {
+            navigationController?.navigationBar.barStyle = .blackTranslucent
+        }
     }
     
     override public func viewDidLayoutSubviews() {
@@ -124,8 +137,10 @@ public final class ScannerViewController: UIViewController {
         super.viewWillDisappear(animated)
         UIApplication.shared.isIdleTimerDisabled = false
         
-        navigationController?.navigationBar.isTranslucent = false
-        navigationController?.navigationBar.barStyle = originalBarStyle ?? .default
+        if !(navigationController is ImageScannerController) {
+            navigationController?.navigationBar.isTranslucent = false
+            navigationController?.navigationBar.barStyle = originalBarStyle ?? .default
+        }
         captureSessionManager?.stop()
         guard let device = AVCaptureDevice.default(for: AVMediaType.video) else { return }
         if device.torchMode == .on {
@@ -164,7 +179,11 @@ public final class ScannerViewController: UIViewController {
             }
         }
 
-        navigationItem.setRightBarButton(autoScanButton, animated: false)
+        if WeScanUI.showsAutoScanControl {
+            navigationItem.setRightBarButton(autoScanButton, animated: false)
+        } else {
+            navigationItem.setRightBarButton(nil, animated: false)
+        }
     }
     
     private func setupConstraints() {
@@ -175,7 +194,9 @@ public final class ScannerViewController: UIViewController {
         var instructionLabelConstraints = [NSLayoutConstraint]()
         
         instructionLabelConstraints = [
-            instructionLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor)
+            instructionLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            instructionLabel.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 20.0),
+            instructionLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -20.0)
         ]
         
         quadViewConstraints = [
@@ -225,24 +246,16 @@ public final class ScannerViewController: UIViewController {
     
     /// Called when the AVCaptureDevice detects that the subject area has changed significantly. When it's called, we reset the focus so the camera is no longer out of focus.
     @objc private func subjectAreaDidChange() {
-        /// Reset the focus and exposure back to automatic
-        do {
-            try CaptureSession.current.resetFocusToAuto()
-        } catch {
-            let error = ImageScannerControllerError.inputDevice
-            guard let captureSessionManager = captureSessionManager else { return }
-            captureSessionManager.delegate?.captureSessionManager(captureSessionManager, didFailWithError: error)
-            return
-        }
-        
-        /// Remove the focus rectangle if one exists
+        guard !CaptureSession.current.isEditing else { return }
+        // Non-fatal: a transient lock contention during start/stop must never abort the scan.
+        try? CaptureSession.current.resetFocusToAuto()
         CaptureSession.current.removeFocusRectangleIfNeeded(focusRectangle, animated: true)
     }
     
     override public func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         super.touchesBegan(touches, with: event)
         
-        guard  let touch = touches.first else { return }
+        guard !CaptureSession.current.isEditing, let touch = touches.first else { return }
         let touchPoint = touch.location(in: view)
         let convertedTouchPoint: CGPoint = videoPreviewLayer.captureDevicePointConverted(fromLayerPoint: touchPoint)
         
@@ -251,22 +264,18 @@ public final class ScannerViewController: UIViewController {
         focusRectangle = FocusRectangleView(touchPoint: touchPoint)
         view.addSubview(focusRectangle)
         
-        do {
-            try CaptureSession.current.setFocusPointToTapPoint(convertedTouchPoint)
-        } catch {
-            let error = ImageScannerControllerError.inputDevice
-            guard let captureSessionManager = captureSessionManager else { return }
-            captureSessionManager.delegate?.captureSessionManager(captureSessionManager, didFailWithError: error)
-            return
-        }
+        try? CaptureSession.current.setFocusPointToTapPoint(convertedTouchPoint)
     }
     
     // MARK: - Actions
     
     @objc private func captureImage(_ sender: UIButton) {
-        (navigationController as? ImageScannerController)?.flashToBlack()
         shutterButton.isUserInteractionEnabled = false
-        captureSessionManager?.capturePhoto()
+        if captureSessionManager?.capturePhoto() == true {
+            (navigationController as? ImageScannerController)?.flashToBlack()
+        } else {
+            shutterButton.isUserInteractionEnabled = true
+        }
     }
     
     @objc private func toggleAutoScan() {

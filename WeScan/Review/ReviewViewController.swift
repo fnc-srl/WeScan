@@ -50,8 +50,14 @@ final class ReviewViewController: UIViewController {
     }()
     
     private lazy var doneButton: UIBarButtonItem = {
-        let button = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(finishScan))
-        button.tintColor = navigationController?.navigationBar.tintColor
+        let title = WeScanUI.confirmButtonTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let button: UIBarButtonItem
+        if title.isEmpty {
+            button = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(finishScan))
+        } else {
+            button = UIBarButtonItem(title: title, style: .done, target: self, action: #selector(finishScan))
+        }
+        button.tintColor = .white
         return button
     }()
     
@@ -79,7 +85,8 @@ final class ReviewViewController: UIViewController {
         setupToolbar()
         setupConstraints()
         
-        title = WeScanUI.reviewTitle
+        title = WeScanUI.reviewTitle.isEmpty ? nil : WeScanUI.reviewTitle
+        navigationItem.backBarButtonItem = UIBarButtonItem(title: "", style: .plain, target: nil, action: nil)
         navigationItem.rightBarButtonItem = doneButton
     }
     

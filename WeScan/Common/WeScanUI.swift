@@ -28,7 +28,8 @@ public enum WeScanUI {
     public static var manualLabel: String = "Manuale"
 
     /// Istruzione mostrata durante la scansione. `nil` = non mostrata.
-    public static var instructionText: String? = "Inquadra il documento nel riquadro"
+    public static var instructionText: String? =
+        "Appoggia il documento su una superficie scura e inquadra il documento nel riquadro"
 
     /// Titolo della schermata di modifica del ritaglio.
     public static var editTitle: String = "Modifica scansione"
@@ -36,11 +37,18 @@ public enum WeScanUI {
     /// Pulsante di conferma della modifica del ritaglio.
     public static var nextLabel: String = "Avanti"
 
-    /// Titolo della schermata di ricontrollo.
-    public static var reviewTitle: String = "Ricontrollo"
+    /// Titolo della schermata di revisione post-scatto (`""` nasconde il titolo centrale).
+    public static var reviewTitle: String = "Anteprima"
+
+    /// Etichetta del pulsante di conferma in alto a destra nella schermata di revisione.
+    public static var confirmButtonTitle: String = "Conferma"
 
     /// Pulsante della revisione che riapre l'editor degli angoli.
     public static var editCropLabel: String = "Modifica ritaglio"
+
+    /// Toggle «Auto» / «Manuale» in alto a destra durante la scansione.
+    /// `false` nasconde il pulsante mantenendo attivo l'auto-scatto e lo scatto manuale.
+    public static var showsAutoScanControl: Bool = false
 
     /// Comando torcia nella schermata di scansione. `false` lo rimuove del tutto
     /// (nessun pulsante, torcia mai accesa dall'interfaccia). Default `true`:

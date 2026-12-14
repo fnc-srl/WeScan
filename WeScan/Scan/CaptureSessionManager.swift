@@ -47,6 +47,8 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
     
     private let videoPreviewLayer: AVCaptureVideoPreviewLayer
     private let captureSession = AVCaptureSession()
+    private let sessionQueue = DispatchQueue(label: "wescan_capture_session_queue")
+    private let captureStateLock = NSLock()
     private let rectangleFunnel = RectangleFeaturesFunnel()
     weak var delegate: RectangleDetectionDelegateProtocol?
     private var displayedRectangleResult: RectangleDetectorResult?
@@ -54,6 +56,11 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
     
     /// Whether the CaptureSessionManager should be detecting quadrilaterals.
     private var isDetecting = true
+    
+    /// True while a single `AVCapturePhotoOutput.capturePhoto` request is in flight.
+    /// Prevents concurrent auto-scan frames (or simultaneous shutter tap) from queueing
+    /// a second photo that fails with `AVErrorSessionNotRunning` when the first stops the session.
+    private var isCapturingPhoto = false
     
     /// The number of times no rectangles have been found in a row.
     private var noRectangleCount = 0
@@ -81,6 +88,7 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
             delegate?.captureSessionManager(self, didFailWithError: error)
             return nil
         }
+        CaptureSession.current.device = device
         
         captureSession.beginConfiguration()
         
@@ -96,7 +104,6 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
         videoOutput.alwaysDiscardsLateVideoFrames = true
         
         defer {
-            device.unlockForConfiguration()
             captureSession.commitConfiguration()
         }
         
@@ -106,18 +113,13 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
             captureSession.canAddOutput(videoOutput) else {
                 let error = ImageScannerControllerError.inputDevice
                 delegate?.captureSessionManager(self, didFailWithError: error)
-                return
+                return nil
         }
         
-        do {
-            try device.lockForConfiguration()
-        } catch {
-            let error = ImageScannerControllerError.inputDevice
-            delegate?.captureSessionManager(self, didFailWithError: error)
-            return
+        if (try? device.lockForConfiguration()) != nil {
+            device.isSubjectAreaChangeMonitoringEnabled = true
+            device.unlockForConfiguration()
         }
-        
-        device.isSubjectAreaChangeMonitoringEnabled = true
         
         captureSession.addInput(deviceInput)
         captureSession.addOutput(photoOutput)
@@ -137,10 +139,17 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
         
         switch authorizationStatus {
         case .authorized:
-            DispatchQueue.main.async {
-                self.captureSession.startRunning()
-            }
+            captureStateLock.lock()
+            isCapturingPhoto = false
             isDetecting = true
+            captureStateLock.unlock()
+            rectangleFunnel.currentAutoScanPassCount = 0
+            lastDetectedQuad = nil
+            sessionQueue.async { [captureSession] in
+                if !captureSession.isRunning {
+                    captureSession.startRunning()
+                }
+            }
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: AVMediaType.video, completionHandler: { (_) in
                 DispatchQueue.main.async { [weak self] in
@@ -154,26 +163,51 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
     }
     
     internal func stop() {
-        captureSession.stopRunning()
+        captureStateLock.lock()
+        isDetecting = false
+        captureStateLock.unlock()
+        sessionQueue.async { [captureSession] in
+            if captureSession.isRunning {
+                captureSession.stopRunning()
+            }
+        }
     }
     
-    internal func capturePhoto() {
-        guard let connection = photoOutput.connection(with: .video), connection.isEnabled, connection.isActive else {
-            let error = ImageScannerControllerError.capture
-            delegate?.captureSessionManager(self, didFailWithError: error)
-            return
+    @discardableResult
+    internal func capturePhoto() -> Bool {
+        captureStateLock.lock()
+        if isCapturingPhoto || CaptureSession.current.isEditing {
+            captureStateLock.unlock()
+            return false
         }
+        guard captureSession.isRunning,
+              let connection = photoOutput.connection(with: .video),
+              connection.isEnabled,
+              connection.isActive else {
+            // Session still warming up on startRunning(): do not abort the scanner.
+            captureStateLock.unlock()
+            return false
+        }
+        isCapturingPhoto = true
+        isDetecting = false
+        captureStateLock.unlock()
+
+        rectangleFunnel.currentAutoScanPassCount = 0
         CaptureSession.current.setImageOrientation()
         let photoSettings = AVCapturePhotoSettings()
-        photoSettings.isHighResolutionPhotoEnabled = true
+        photoSettings.isHighResolutionPhotoEnabled = photoOutput.isHighResolutionCaptureEnabled
         photoSettings.isAutoStillImageStabilizationEnabled = true
         photoOutput.capturePhoto(with: photoSettings, delegate: self)
+        return true
     }
     
     // MARK: - AVCaptureVideoDataOutputSampleBufferDelegate
     
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        guard isDetecting == true,
+        captureStateLock.lock()
+        let shouldDetect = isDetecting && !isCapturingPhoto
+        captureStateLock.unlock()
+        guard shouldDetect,
             let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
             return
         }
@@ -214,7 +248,7 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
                 }
                 
                 if result == .showAndAutoScan, CaptureSession.current.isAutoScanEnabled, !CaptureSession.current.isEditing {
-                    capturePhoto()
+                    strongSelf.capturePhoto()
                 }
             }
             
@@ -292,11 +326,20 @@ extension CaptureSessionManager: AVCapturePhotoCaptureDelegate {
     // swiftlint:disable function_parameter_count
     func photoOutput(_ captureOutput: AVCapturePhotoOutput, didFinishProcessingPhoto photoSampleBuffer: CMSampleBuffer?, previewPhoto previewPhotoSampleBuffer: CMSampleBuffer?, resolvedSettings: AVCaptureResolvedPhotoSettings, bracketSettings: AVCaptureBracketedStillImageSettings?, error: Error?) {
         if let error = error {
-            delegate?.captureSessionManager(self, didFailWithError: error)
+            guard !CaptureSession.current.isEditing else { return }
+            captureStateLock.lock()
+            isCapturingPhoto = false
+            captureStateLock.unlock()
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                self.delegate?.captureSessionManager(self, didFailWithError: error)
+            }
             return
         }
         
+        captureStateLock.lock()
         isDetecting = false
+        captureStateLock.unlock()
         rectangleFunnel.currentAutoScanPassCount = 0
         delegate?.didStartCapturingPicture(for: self)
         
@@ -304,8 +347,14 @@ extension CaptureSessionManager: AVCapturePhotoCaptureDelegate {
             let imageData = AVCapturePhotoOutput.jpegPhotoDataRepresentation(forJPEGSampleBuffer: sampleBuffer, previewPhotoSampleBuffer: nil) {
             completeImageCapture(with: imageData)
         } else {
+            captureStateLock.lock()
+            isCapturingPhoto = false
+            captureStateLock.unlock()
             let error = ImageScannerControllerError.capture
-            delegate?.captureSessionManager(self, didFailWithError: error)
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                self.delegate?.captureSessionManager(self, didFailWithError: error)
+            }
             return
         }
         
@@ -314,19 +363,34 @@ extension CaptureSessionManager: AVCapturePhotoCaptureDelegate {
     @available(iOS 11.0, *)
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         if let error = error {
-            delegate?.captureSessionManager(self, didFailWithError: error)
+            guard !CaptureSession.current.isEditing else { return }
+            captureStateLock.lock()
+            isCapturingPhoto = false
+            captureStateLock.unlock()
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                self.delegate?.captureSessionManager(self, didFailWithError: error)
+            }
             return
         }
         
+        captureStateLock.lock()
         isDetecting = false
+        captureStateLock.unlock()
         rectangleFunnel.currentAutoScanPassCount = 0
         delegate?.didStartCapturingPicture(for: self)
         
         if let imageData = photo.fileDataRepresentation() {
             completeImageCapture(with: imageData)
         } else {
+            captureStateLock.lock()
+            isCapturingPhoto = false
+            captureStateLock.unlock()
             let error = ImageScannerControllerError.capture
-            delegate?.captureSessionManager(self, didFailWithError: error)
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                self.delegate?.captureSessionManager(self, didFailWithError: error)
+            }
             return
         }
     }
@@ -337,6 +401,12 @@ extension CaptureSessionManager: AVCapturePhotoCaptureDelegate {
         DispatchQueue.global(qos: .background).async { [weak self] in
             CaptureSession.current.isEditing = true
             guard let image = UIImage(data: imageData) else {
+                CaptureSession.current.isEditing = false
+                if let strongSelf = self {
+                    strongSelf.captureStateLock.lock()
+                    strongSelf.isCapturingPhoto = false
+                    strongSelf.captureStateLock.unlock()
+                }
                 let error = ImageScannerControllerError.capture
                 DispatchQueue.main.async {
                     guard let strongSelf = self else {
