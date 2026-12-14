@@ -18,45 +18,100 @@ final class ReviewViewController: UIViewController {
     lazy var imageView: UIImageView = {
         let imageView = UIImageView()
         imageView.clipsToBounds = true
-        imageView.isOpaque = true
+        imageView.layer.cornerRadius = 12.0
+        imageView.isOpaque = false
         imageView.image = results.croppedScan.image
-        imageView.backgroundColor = .black
+        imageView.backgroundColor = .clear
         imageView.contentMode = .scaleAspectFit
         imageView.translatesAutoresizingMaskIntoConstraints = false
         return imageView
     }()
-    
-    private lazy var enhanceButton: UIBarButtonItem = {
-        let image = UIImage(systemName: "wand.and.rays.inverse", named: "enhance", in: Bundle(for: ScannerViewController.self), compatibleWith: nil)
-        let button = UIBarButtonItem(image: image, style: .plain, target: self, action: #selector(toggleEnhancedImage))
-        button.tintColor = .white
-        return button
+
+    private lazy var subtitleLabel: UILabel = {
+        let label = UILabel()
+        label.text = "Verifica che i dati del documento siano nitidi e leggibili"
+        label.textColor = UIColor.white.withAlphaComponent(0.8)
+        label.font = UIFont.systemFont(ofSize: 14, weight: .regular)
+        label.textAlignment = .center
+        label.numberOfLines = 0
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
     }()
-    
-    private lazy var rotateButton: UIBarButtonItem = {
-        let image = UIImage(systemName: "rotate.right", named: "rotate", in: Bundle(for: ScannerViewController.self), compatibleWith: nil)
-        let button = UIBarButtonItem(image: image, style: .plain, target: self, action: #selector(rotateImage))
-        button.tintColor = .white
+
+    private lazy var editCropPillButton: UIButton = {
+        let button = UIButton(type: .system)
+        button.setTitle(WeScanUI.editCropLabel, for: .normal)
+        button.setTitleColor(.white, for: .normal)
+        button.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .medium)
+        button.backgroundColor = UIColor.white.withAlphaComponent(0.15)
+        button.layer.cornerRadius = 18.0
+        button.contentEdgeInsets = UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.addTarget(self, action: #selector(editCrop), for: .touchUpInside)
         return button
     }()
 
-    /// #1 (fnc): reopens the corner editor on the original capture. Always available,
-    /// so the direct capture -> review path can still be corrected when the detection
-    /// was imprecise.
-    private lazy var editCropButton: UIBarButtonItem = {
-        let button = UIBarButtonItem(title: WeScanUI.editCropLabel, style: .plain, target: self, action: #selector(editCrop))
+    private lazy var rotatePillButton: UIButton = {
+        let button = UIButton(type: .system)
+        let image = UIImage(systemName: "rotate.right", named: "rotate", in: Bundle(for: ScannerViewController.self), compatibleWith: nil)
+        button.setImage(image, for: .normal)
         button.tintColor = .white
+        button.backgroundColor = UIColor.white.withAlphaComponent(0.15)
+        button.layer.cornerRadius = 18.0
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.addTarget(self, action: #selector(rotateImage), for: .touchUpInside)
         return button
     }()
-    
-    private lazy var doneButton: UIBarButtonItem = {
+
+    private lazy var secondaryActionsStack: UIStackView = {
+        let stack = UIStackView(arrangedSubviews: [editCropPillButton])
+        stack.axis = .horizontal
+        stack.alignment = .center
+        stack.spacing = 12.0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        return stack
+    }()
+
+    private lazy var retakeButton: UIButton = {
+        let button = UIButton(type: .system)
+        button.setTitle("Rifai", for: .normal)
+        button.setTitleColor(.white, for: .normal)
+        button.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .semibold)
+        button.backgroundColor = UIColor.white.withAlphaComponent(0.15)
+        button.layer.cornerRadius = 12.0
+        button.layer.borderWidth = 1.0
+        button.layer.borderColor = UIColor.white.withAlphaComponent(0.3).cgColor
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.addTarget(self, action: #selector(retakeScan), for: .touchUpInside)
+        return button
+    }()
+
+    private lazy var confirmButton: UIButton = {
+        let button = UIButton(type: .system)
         let title = WeScanUI.confirmButtonTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        let button: UIBarButtonItem
-        if title.isEmpty {
-            button = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(finishScan))
-        } else {
-            button = UIBarButtonItem(title: title, style: .done, target: self, action: #selector(finishScan))
-        }
+        button.setTitle(title.isEmpty ? "Conferma" : title, for: .normal)
+        button.setTitleColor(.white, for: .normal)
+        button.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+        button.backgroundColor = UIColor(red: 0.18, green: 0.62, blue: 0.36, alpha: 1.0)
+        button.layer.cornerRadius = 12.0
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.addTarget(self, action: #selector(finishScan), for: .touchUpInside)
+        return button
+    }()
+
+    private lazy var bottomActionsStack: UIStackView = {
+        let stack = UIStackView(arrangedSubviews: [retakeButton, confirmButton])
+        stack.axis = .horizontal
+        stack.alignment = .fill
+        stack.distribution = .fill
+        stack.spacing = 12.0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        return stack
+    }()
+
+    private lazy var enhanceButton: UIBarButtonItem = {
+        let image = UIImage(systemName: "wand.and.rays.inverse", named: "enhance", in: Bundle(for: ScannerViewController.self), compatibleWith: nil)
+        let button = UIBarButtonItem(image: image, style: .plain, target: self, action: #selector(toggleEnhancedImage))
         button.tintColor = .white
         return button
     }()
@@ -79,6 +134,7 @@ final class ReviewViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
+        view.backgroundColor = .black
         enhancedImageIsAvailable = results.enhancedScan != nil
         
         setupViews()
@@ -87,71 +143,70 @@ final class ReviewViewController: UIViewController {
         
         title = WeScanUI.reviewTitle.isEmpty ? nil : WeScanUI.reviewTitle
         navigationItem.backBarButtonItem = UIBarButtonItem(title: "", style: .plain, target: nil, action: nil)
-        navigationItem.rightBarButtonItem = doneButton
+        navigationItem.rightBarButtonItem = nil
     }
     
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        
-        // #1 (fnc): the toolbar holds «Modifica ritaglio» (and, when available, the
-        // enhance/rotate actions), so it is always shown on the review screen.
-        navigationController?.setToolbarHidden(false, animated: true)
+        navigationController?.setToolbarHidden(true, animated: false)
     }
     
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        navigationController?.setToolbarHidden(true, animated: true)
+        navigationController?.setToolbarHidden(true, animated: false)
     }
     
     // MARK: Setups
     
     private func setupViews() {
+        view.addSubview(subtitleLabel)
         view.addSubview(imageView)
+        view.addSubview(secondaryActionsStack)
+        view.addSubview(bottomActionsStack)
     }
     
     private func setupToolbar() {
-        navigationController?.toolbar.barStyle = .blackTranslucent
-
-        var items: [UIBarButtonItem] = [
-            UIBarButtonItem(barButtonSystemItem: .fixedSpace, target: nil, action: nil),
-            editCropButton,
-            UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil)
-        ]
-
-        // Keep the original colour scan: the monochrome enhancement is not offered.
-        // The rotate-photo action is caller-configurable: `WeScanUI.showsRotateControl`
-        // `false` leaves the toolbar without it, and `finishScan` then applies no
-        // rotation at all (the angle stays 0), so the delivered crop/orientation and
-        // the OCR input are exactly the captured ones.
         if WeScanUI.showsRotateControl {
-            items.append(rotateButton)
-            items.append(UIBarButtonItem(barButtonSystemItem: .fixedSpace, target: nil, action: nil))
+            if !secondaryActionsStack.arrangedSubviews.contains(rotatePillButton) {
+                secondaryActionsStack.addArrangedSubview(rotatePillButton)
+            }
+        } else {
+            secondaryActionsStack.removeArrangedSubview(rotatePillButton)
+            rotatePillButton.removeFromSuperview()
         }
-
-        toolbarItems = items
     }
     
     private func setupConstraints() {
-        imageView.translatesAutoresizingMaskIntoConstraints = false
-        
-        var imageViewConstraints: [NSLayoutConstraint] = []
+        var constraints: [NSLayoutConstraint] = [
+            subtitleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24.0),
+            subtitleLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24.0),
+
+            imageView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16.0),
+            imageView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16.0),
+            imageView.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 16.0),
+            imageView.bottomAnchor.constraint(equalTo: secondaryActionsStack.topAnchor, constant: -16.0),
+
+            secondaryActionsStack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            secondaryActionsStack.bottomAnchor.constraint(equalTo: bottomActionsStack.topAnchor, constant: -20.0),
+            editCropPillButton.heightAnchor.constraint(equalToConstant: 36.0),
+            rotatePillButton.widthAnchor.constraint(equalToConstant: 36.0),
+            rotatePillButton.heightAnchor.constraint(equalToConstant: 36.0),
+
+            bottomActionsStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16.0),
+            bottomActionsStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16.0),
+            bottomActionsStack.heightAnchor.constraint(equalToConstant: 50.0),
+            confirmButton.widthAnchor.constraint(equalTo: retakeButton.widthAnchor, multiplier: 1.35)
+        ]
+
         if #available(iOS 11.0, *) {
-            imageViewConstraints = [
-                view.safeAreaLayoutGuide.topAnchor.constraint(equalTo: imageView.safeAreaLayoutGuide.topAnchor),
-                view.safeAreaLayoutGuide.trailingAnchor.constraint(equalTo: imageView.safeAreaLayoutGuide.trailingAnchor),
-                view.safeAreaLayoutGuide.bottomAnchor.constraint(equalTo: imageView.safeAreaLayoutGuide.bottomAnchor),
-                view.safeAreaLayoutGuide.leadingAnchor.constraint(equalTo: imageView.safeAreaLayoutGuide.leadingAnchor)
-            ]
+            constraints.append(subtitleLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16.0))
+            constraints.append(bottomActionsStack.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16.0))
         } else {
-            imageViewConstraints = [
-                view.topAnchor.constraint(equalTo: imageView.topAnchor),
-                view.trailingAnchor.constraint(equalTo: imageView.trailingAnchor),
-                view.bottomAnchor.constraint(equalTo: imageView.bottomAnchor),
-                view.leadingAnchor.constraint(equalTo: imageView.leadingAnchor)
-            ]
+            constraints.append(subtitleLabel.topAnchor.constraint(equalTo: topLayoutGuide.bottomAnchor, constant: 16.0))
+            constraints.append(bottomActionsStack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16.0))
         }
-        
-        NSLayoutConstraint.activate(imageViewConstraints)
+
+        NSLayoutConstraint.activate(constraints)
     }
     
     // MARK: - Actions
@@ -211,6 +266,10 @@ final class ReviewViewController: UIViewController {
         navigationController.pushViewController(editViewController, animated: true)
     }
     
+    @objc private func retakeScan() {
+        navigationController?.popViewController(animated: true)
+    }
+
     @objc private func finishScan() {
         guard let imageScannerController = navigationController as? ImageScannerController else { return }
         
