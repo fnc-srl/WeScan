@@ -21,17 +21,27 @@ public final class ScannerViewController: UIViewController {
     /// The view that draws the detected rectangles.
     private let quadView = QuadrilateralView()
 
-    private let passportGuide = CAShapeLayer()
+    private let guideMaskLayer = CAShapeLayer()
+    private let guideBorderLayer = CAShapeLayer()
+    private var hintWorkItem: DispatchWorkItem?
 
-    private var passportFrame: CGRect {
-        let pageRatio = WeScanUI.passportRatio
+    private var showsFramingGuide: Bool {
+        return WeScanUI.isPassportCapture || WeScanUI.normalizesCardOrientation
+    }
+
+    private var framingGuideFrame: CGRect {
+        let ratio: CGFloat = WeScanUI.isPassportCapture ? WeScanUI.passportRatio : (85.60 / 53.98)
         let widthFraction: CGFloat = 0.84
         let heightFraction: CGFloat = 0.8
         let bounds = videoPreviewLayer.bounds
-        let width = min(bounds.width * widthFraction, bounds.height * heightFraction * pageRatio)
-        let height = width / pageRatio
+        let width = min(bounds.width * widthFraction, bounds.height * heightFraction * ratio)
+        let height = width / ratio
 
         return CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2, width: width, height: height)
+    }
+
+    private var passportFrame: CGRect {
+        return framingGuideFrame
     }
 
     private func passportQuad(for image: UIImage) -> Quadrilateral {
@@ -104,6 +114,36 @@ public final class ScannerViewController: UIViewController {
         return label
     }()
     
+    /// Pill bianca semitrasparente centrata nel riquadro per gli hint dinamici.
+    private lazy var hintPillView: UIView = {
+        let container = UIView()
+        container.backgroundColor = UIColor.white.withAlphaComponent(0.86)
+        container.layer.cornerRadius = 16.0
+        container.clipsToBounds = true
+        container.isUserInteractionEnabled = false
+        container.isHidden = true
+        container.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(hintPillLabel)
+        NSLayoutConstraint.activate([
+            hintPillLabel.topAnchor.constraint(equalTo: container.topAnchor, constant: 14.0),
+            hintPillLabel.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -14.0),
+            hintPillLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 20.0),
+            hintPillLabel.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -20.0)
+        ])
+        return container
+    }()
+
+    private lazy var hintPillLabel: UILabel = {
+        let label = UILabel()
+        label.textColor = UIColor(white: 0.08, alpha: 1.0)
+        label.font = UIFont.systemFont(ofSize: 16, weight: .medium)
+        label.textAlignment = .center
+        label.numberOfLines = 0
+        label.lineBreakMode = .byWordWrapping
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }()
+
     private lazy var activityIndicator: UIActivityIndicatorView = {
         let activityIndicator = UIActivityIndicatorView(style: .gray)
         activityIndicator.hidesWhenStopped = true
@@ -145,6 +185,10 @@ public final class ScannerViewController: UIViewController {
         }
         instructionLabel.text = WeScanUI.instructionText
         instructionLabel.isHidden = (WeScanUI.instructionText == nil)
+        hideHintPill()
+        if !WeScanUI.isPassportManual {
+            scheduleDarkSurfaceHint()
+        }
         quadView.removeQuadrilateral()
         captureSessionManager?.start()
         UIApplication.shared.isIdleTimerDisabled = true
@@ -158,15 +202,25 @@ public final class ScannerViewController: UIViewController {
         super.viewDidLayoutSubviews()
         
         videoPreviewLayer.frame = view.layer.bounds
-        if WeScanUI.isPassportCapture {
-            passportGuide.frame = videoPreviewLayer.frame
-            passportGuide.path = UIBezierPath(rect: passportFrame).cgPath
+        if showsFramingGuide {
+            let bounds = videoPreviewLayer.bounds
+            let guideRect = framingGuideFrame
+            let roundedGuide = UIBezierPath(roundedRect: guideRect, cornerRadius: 16.0)
+
+            let maskPath = UIBezierPath(rect: bounds)
+            maskPath.append(roundedGuide)
+            guideMaskLayer.frame = videoPreviewLayer.frame
+            guideMaskLayer.path = maskPath.cgPath
+
+            guideBorderLayer.frame = videoPreviewLayer.frame
+            guideBorderLayer.path = roundedGuide.cgPath
         }
     }
     
     override public func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         UIApplication.shared.isIdleTimerDisabled = false
+        hideHintPill()
         
         if !(navigationController is ImageScannerController) {
             navigationController?.navigationBar.isTranslucent = false
@@ -190,13 +244,18 @@ public final class ScannerViewController: UIViewController {
         quadView.strokeColor = WeScanUI.quadStrokeColor.cgColor
         quadView.strokeLineWidth = WeScanUI.scanStrokeLineWidth
         instructionLabel.isHidden = (WeScanUI.instructionText == nil)
-        view.addSubview(quadView)
-        if WeScanUI.isPassportCapture {
-            passportGuide.fillColor = UIColor.clear.cgColor
-            passportGuide.strokeColor = UIColor.white.cgColor
-            passportGuide.lineWidth = WeScanUI.scanStrokeLineWidth
-            view.layer.addSublayer(passportGuide)
+        if showsFramingGuide {
+            guideMaskLayer.fillRule = .evenOdd
+            guideMaskLayer.fillColor = UIColor.black.withAlphaComponent(0.42).cgColor
+            view.layer.addSublayer(guideMaskLayer)
+
+            guideBorderLayer.fillColor = UIColor.clear.cgColor
+            guideBorderLayer.strokeColor = UIColor.white.cgColor
+            guideBorderLayer.lineWidth = WeScanUI.scanStrokeLineWidth
+            view.layer.addSublayer(guideBorderLayer)
         }
+        view.addSubview(quadView)
+        view.addSubview(hintPillView)
         view.addSubview(cancelButton)
         view.addSubview(shutterButton)
         view.addSubview(activityIndicator)
@@ -229,11 +288,19 @@ public final class ScannerViewController: UIViewController {
         var shutterButtonConstraints = [NSLayoutConstraint]()
         var activityIndicatorConstraints = [NSLayoutConstraint]()
         var instructionLabelConstraints = [NSLayoutConstraint]()
+        var hintPillConstraints = [NSLayoutConstraint]()
         
         instructionLabelConstraints = [
             instructionLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            instructionLabel.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 20.0),
-            instructionLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -20.0)
+            instructionLabel.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 24.0),
+            instructionLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24.0)
+        ]
+
+        hintPillConstraints = [
+            hintPillView.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            hintPillView.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            hintPillView.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 36.0),
+            hintPillView.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -36.0)
         ]
         
         quadViewConstraints = [
@@ -260,7 +327,7 @@ public final class ScannerViewController: UIViewController {
                 view.safeAreaLayoutGuide.bottomAnchor.constraint(equalTo: cancelButton.bottomAnchor, constant: (65.0 / 2) - 10.0)
             ]
             
-            instructionLabelConstraints.append(view.safeAreaLayoutGuide.bottomAnchor.constraint(equalTo: instructionLabel.bottomAnchor, constant: 92.0))
+            instructionLabelConstraints.append(instructionLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16.0))
             
             let shutterButtonBottomConstraint = view.safeAreaLayoutGuide.bottomAnchor.constraint(equalTo: shutterButton.bottomAnchor, constant: 8.0)
             shutterButtonConstraints.append(shutterButtonBottomConstraint)
@@ -270,13 +337,31 @@ public final class ScannerViewController: UIViewController {
                 view.bottomAnchor.constraint(equalTo: cancelButton.bottomAnchor, constant: (65.0 / 2) - 10.0)
             ]
             
-            instructionLabelConstraints.append(view.bottomAnchor.constraint(equalTo: instructionLabel.bottomAnchor, constant: 100.0))
+            instructionLabelConstraints.append(instructionLabel.topAnchor.constraint(equalTo: topLayoutGuide.bottomAnchor, constant: 16.0))
             
             let shutterButtonBottomConstraint = view.bottomAnchor.constraint(equalTo: shutterButton.bottomAnchor, constant: 8.0)
             shutterButtonConstraints.append(shutterButtonBottomConstraint)
         }
         
-        NSLayoutConstraint.activate(quadViewConstraints + cancelButtonConstraints + shutterButtonConstraints + activityIndicatorConstraints + instructionLabelConstraints)
+        NSLayoutConstraint.activate(quadViewConstraints + cancelButtonConstraints + shutterButtonConstraints + activityIndicatorConstraints + instructionLabelConstraints + hintPillConstraints)
+    }
+
+    private func scheduleDarkSurfaceHint() {
+        guard hintWorkItem == nil, hintPillView.isHidden else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self, !CaptureSession.current.isEditing else { return }
+            self.hintPillLabel.text = "Posiziona il documento\nsu uno sfondo più scuro"
+            self.hintPillView.isHidden = false
+            self.hintWorkItem = nil
+        }
+        hintWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+
+    private func hideHintPill() {
+        hintWorkItem?.cancel()
+        hintWorkItem = nil
+        hintPillView.isHidden = true
     }
     
     // MARK: - Tap to Focus
@@ -365,6 +450,7 @@ extension ScannerViewController: RectangleDetectionDelegateProtocol {
     }
     
     func didStartCapturingPicture(for captureSessionManager: CaptureSessionManager) {
+        hideHintPill()
         activityIndicator.startAnimating()
         captureSessionManager.stop()
         shutterButton.isUserInteractionEnabled = false
@@ -410,8 +496,10 @@ extension ScannerViewController: RectangleDetectionDelegateProtocol {
         guard let quad = quad else {
             // If no quad has been detected, we remove the currently displayed on on the quadView.
             quadView.removeQuadrilateral()
+            scheduleDarkSurfaceHint()
             return
         }
+        hideHintPill()
         
         let portraitImageSize = CGSize(width: imageSize.height, height: imageSize.width)
         
