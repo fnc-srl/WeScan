@@ -227,6 +227,27 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
     }
     
     private func processRectangle(rectangle: Quadrilateral?, imageSize: CGSize) {
+        if WeScanUI.isPassportManual {
+            return
+        }
+
+        if WeScanUI.isPassportCapture {
+            guard let page = rectangle, WeScanUI.isPassportPage(page, in: imageSize, isSensorFrame: true) else {
+                rectangleFunnel.currentAutoScanPassCount = 0
+                lastDetectedQuad = nil
+                displayedRectangleResult = nil
+                DispatchQueue.main.async { [weak self] in
+                    guard let manager = self else {
+                        return
+                    }
+
+                    manager.delegate?.captureSessionManager(manager, didDetectQuad: nil, imageSize)
+                }
+
+                return
+            }
+        }
+
         if let rectangle = rectangle {
             
             self.noRectangleCount = 0
@@ -247,7 +268,7 @@ final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffe
                     return
                 }
                 
-                if result == .showAndAutoScan, !WeScanUI.isPassportCapture,
+                if result == .showAndAutoScan, !WeScanUI.isPassportManual,
                    CaptureSession.current.isAutoScanEnabled, !CaptureSession.current.isEditing {
                     strongSelf.capturePhoto()
                 }

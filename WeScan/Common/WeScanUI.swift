@@ -68,6 +68,30 @@ public enum WeScanUI {
     public static var normalizesCardOrientation: Bool = false
 
     public static var isPassportCapture = false
+    public static var isPassportManual = false
+
+    static let passportRatio: CGFloat = 125 / 88
+
+    static func isPassportPage(_ quad: Quadrilateral, in size: CGSize, isSensorFrame: Bool) -> Bool {
+        let points = [quad.topLeft, quad.topRight, quad.bottomLeft, quad.bottomRight]
+        let xs = points.map { isSensorFrame ? $0.y : $0.x }
+        let ys = points.map { isSensorFrame ? $0.x : $0.y }
+        let width = isSensorFrame ? size.height : size.width
+        let height = isSensorFrame ? size.width : size.height
+        let tolerance: CGFloat = 0.16
+        let minimumWidthFraction: CGFloat = 0.58
+        let centerTolerance: CGFloat = 0.18
+        guard let left = xs.min(), let right = xs.max(), let top = ys.min(), let bottom = ys.max(),
+              left > 0, right < width, top > 0, bottom < height, bottom > top else {
+            return false
+        }
+
+        let ratio = (right - left) / (bottom - top)
+
+        return abs(ratio / passportRatio - 1) <= tolerance && right - left >= width * minimumWidthFraction &&
+            abs((left + right - width) / 2) <= width * centerTolerance &&
+            abs((top + bottom - height) / 2) <= width * centerTolerance
+    }
 
     /// Colore del bordo del riquadro (scansione e modifica).
     public static var quadStrokeColor: UIColor =

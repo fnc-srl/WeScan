@@ -24,7 +24,7 @@ public final class ScannerViewController: UIViewController {
     private let passportGuide = CAShapeLayer()
 
     private var passportFrame: CGRect {
-        let pageRatio: CGFloat = 125 / 88
+        let pageRatio = WeScanUI.passportRatio
         let widthFraction: CGFloat = 0.84
         let heightFraction: CGFloat = 0.8
         let bounds = videoPreviewLayer.bounds
@@ -380,7 +380,17 @@ extension ScannerViewController: RectangleDetectionDelegateProtocol {
         let image = picture.applyingPortraitOrientation()
         do {
             // Vision can detect the entire open booklet instead of the data page.
-            let page = WeScanUI.isPassportCapture ? passportQuad(for: image) : quad
+            let page: Quadrilateral?
+            if WeScanUI.isPassportCapture {
+                if !WeScanUI.isPassportManual, let detected = quad,
+                   WeScanUI.isPassportPage(detected, in: image.size, isSensorFrame: false) {
+                    page = detected
+                } else {
+                    page = passportQuad(for: image)
+                }
+            } else {
+                page = quad
+            }
             let results = try ImageScannerResults.build(image: image, quad: page)
             navigationController?.pushViewController(ReviewViewController(results: results), animated: false)
         } catch {
@@ -393,7 +403,7 @@ extension ScannerViewController: RectangleDetectionDelegateProtocol {
     }
     
     func captureSessionManager(_ captureSessionManager: CaptureSessionManager, didDetectQuad quad: Quadrilateral?, _ imageSize: CGSize) {
-        if WeScanUI.isPassportCapture {
+        if WeScanUI.isPassportManual {
             return
         }
 
