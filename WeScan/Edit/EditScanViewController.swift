@@ -33,7 +33,7 @@ final class EditScanViewController: UIViewController {
     private lazy var nextButton: UIBarButtonItem = {
         let title = WeScanUI.nextLabel
         let button = UIBarButtonItem(title: title, style: .done, target: self, action: #selector(pushReviewController))
-        button.tintColor = .white
+        button.tintColor = UIColor(red: 1.0, green: 0.757, blue: 0.027, alpha: 1.0)
         return button
     }()
     

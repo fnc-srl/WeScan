@@ -64,6 +64,30 @@ public final class ScannerViewController: UIViewController {
     /// The original bar style that was set by the host app
     private var originalBarStyle: UIBarStyle?
     
+    private static let brandAccent = UIColor(red: 1.0, green: 0.757, blue: 0.027, alpha: 1.0)
+
+    private lazy var closeBarButton: UIBarButtonItem = {
+        let button = UIBarButtonItem(title: "✕", style: .plain, target: self, action: #selector(cancelImageScannerController))
+        button.tintColor = .white
+        button.accessibilityLabel = WeScanUI.cancelButtonTitle
+        return button
+    }()
+
+    private lazy var surfaceHintLabel: UILabel = {
+        let label = UILabel()
+        label.text = "Appoggia il documento su una superficie scura"
+        label.textColor = UIColor.white.withAlphaComponent(0.84)
+        label.font = UIFont.systemFont(ofSize: 13, weight: .regular)
+        label.textAlignment = .center
+        label.numberOfLines = 0
+        label.layer.shadowColor = UIColor.black.cgColor
+        label.layer.shadowOpacity = 0.8
+        label.layer.shadowRadius = 3.0
+        label.layer.shadowOffset = CGSize(width: 0, height: 1)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }()
+
     private lazy var shutterButton: ShutterButton = {
         let button = ShutterButton()
         button.translatesAutoresizingMaskIntoConstraints = false
@@ -183,8 +207,13 @@ public final class ScannerViewController: UIViewController {
         if !WeScanUI.showsAutoScanControl {
             CaptureSession.current.isAutoScanEnabled = true
         }
-        instructionLabel.text = WeScanUI.instructionText
-        instructionLabel.isHidden = (WeScanUI.instructionText == nil)
+        if let text = WeScanUI.instructionText {
+            instructionLabel.attributedText = styledInstruction(text)
+            instructionLabel.isHidden = false
+        } else {
+            instructionLabel.attributedText = nil
+            instructionLabel.isHidden = true
+        }
         hideHintPill()
         if !WeScanUI.isPassportManual {
             scheduleDarkSurfaceHint()
@@ -256,15 +285,15 @@ public final class ScannerViewController: UIViewController {
         }
         view.addSubview(quadView)
         view.addSubview(hintPillView)
-        view.addSubview(cancelButton)
         view.addSubview(shutterButton)
+        view.addSubview(surfaceHintLabel)
         view.addSubview(activityIndicator)
         view.addSubview(instructionLabel)
     }
     
     private func setupNavigationBar() {
-        // #1 (fnc): the torch command can be removed by the host app. The default
-        // keeps the previous behaviour of every existing consumer of the fork.
+        // #1 (fnc): the torch command can be removed by the host app. When hidden,
+        // place the close action (✕) in the top-left navigation bar instead of bottom-left.
         if WeScanUI.showsFlashControl {
             navigationItem.setLeftBarButton(flashButton, animated: false)
 
@@ -273,6 +302,8 @@ public final class ScannerViewController: UIViewController {
                 flashButton.image = flashOffImage
                 flashButton.tintColor = UIColor.lightGray
             }
+        } else {
+            navigationItem.setLeftBarButton(closeBarButton, animated: false)
         }
 
         if WeScanUI.showsAutoScanControl {
@@ -284,8 +315,8 @@ public final class ScannerViewController: UIViewController {
     
     private func setupConstraints() {
         var quadViewConstraints = [NSLayoutConstraint]()
-        var cancelButtonConstraints = [NSLayoutConstraint]()
         var shutterButtonConstraints = [NSLayoutConstraint]()
+        var surfaceHintConstraints = [NSLayoutConstraint]()
         var activityIndicatorConstraints = [NSLayoutConstraint]()
         var instructionLabelConstraints = [NSLayoutConstraint]()
         var hintPillConstraints = [NSLayoutConstraint]()
@@ -294,6 +325,13 @@ public final class ScannerViewController: UIViewController {
             instructionLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             instructionLabel.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 24.0),
             instructionLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24.0)
+        ]
+
+        surfaceHintConstraints = [
+            surfaceHintLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            surfaceHintLabel.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 24.0),
+            surfaceHintLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24.0),
+            surfaceHintLabel.bottomAnchor.constraint(equalTo: shutterButton.topAnchor, constant: -14.0)
         ]
 
         hintPillConstraints = [
@@ -322,28 +360,37 @@ public final class ScannerViewController: UIViewController {
         ]
         
         if #available(iOS 11.0, *) {
-            cancelButtonConstraints = [
-                cancelButton.leftAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leftAnchor, constant: 24.0),
-                view.safeAreaLayoutGuide.bottomAnchor.constraint(equalTo: cancelButton.bottomAnchor, constant: (65.0 / 2) - 10.0)
-            ]
-            
             instructionLabelConstraints.append(instructionLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16.0))
             
-            let shutterButtonBottomConstraint = view.safeAreaLayoutGuide.bottomAnchor.constraint(equalTo: shutterButton.bottomAnchor, constant: 8.0)
+            let shutterButtonBottomConstraint = view.safeAreaLayoutGuide.bottomAnchor.constraint(equalTo: shutterButton.bottomAnchor, constant: 12.0)
             shutterButtonConstraints.append(shutterButtonBottomConstraint)
         } else {
-            cancelButtonConstraints = [
-                cancelButton.leftAnchor.constraint(equalTo: view.leftAnchor, constant: 24.0),
-                view.bottomAnchor.constraint(equalTo: cancelButton.bottomAnchor, constant: (65.0 / 2) - 10.0)
-            ]
-            
             instructionLabelConstraints.append(instructionLabel.topAnchor.constraint(equalTo: topLayoutGuide.bottomAnchor, constant: 16.0))
             
-            let shutterButtonBottomConstraint = view.bottomAnchor.constraint(equalTo: shutterButton.bottomAnchor, constant: 8.0)
+            let shutterButtonBottomConstraint = view.bottomAnchor.constraint(equalTo: shutterButton.bottomAnchor, constant: 12.0)
             shutterButtonConstraints.append(shutterButtonBottomConstraint)
         }
         
-        NSLayoutConstraint.activate(quadViewConstraints + cancelButtonConstraints + shutterButtonConstraints + activityIndicatorConstraints + instructionLabelConstraints + hintPillConstraints)
+        NSLayoutConstraint.activate(quadViewConstraints + shutterButtonConstraints + surfaceHintConstraints + activityIndicatorConstraints + instructionLabelConstraints + hintPillConstraints)
+    }
+
+    private func styledInstruction(_ text: String) -> NSAttributedString {
+        let base = NSMutableAttributedString(string: text, attributes: [
+            .font: UIFont.systemFont(ofSize: 16, weight: .regular),
+            .foregroundColor: UIColor.white
+        ])
+        let keywords = ["fronte", "retro", "pagina dati", "codice fiscale"]
+        let nsText = text as NSString
+        for keyword in keywords {
+            let range = nsText.range(of: keyword, options: .caseInsensitive)
+            if range.location != NSNotFound {
+                base.addAttributes([
+                    .font: UIFont.systemFont(ofSize: 16, weight: .bold),
+                    .foregroundColor: ScannerViewController.brandAccent
+                ], range: range)
+            }
+        }
+        return base
     }
 
     private func scheduleDarkSurfaceHint() {

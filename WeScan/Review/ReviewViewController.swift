@@ -90,9 +90,9 @@ final class ReviewViewController: UIViewController {
         let button = UIButton(type: .system)
         let title = WeScanUI.confirmButtonTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         button.setTitle(title.isEmpty ? "Conferma" : title, for: .normal)
-        button.setTitleColor(.white, for: .normal)
+        button.setTitleColor(UIColor(white: 0.07, alpha: 1.0), for: .normal)
         button.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .bold)
-        button.backgroundColor = UIColor(red: 0.18, green: 0.62, blue: 0.36, alpha: 1.0)
+        button.backgroundColor = UIColor(red: 1.0, green: 0.757, blue: 0.027, alpha: 1.0)
         button.layer.cornerRadius = 12.0
         button.translatesAutoresizingMaskIntoConstraints = false
         button.addTarget(self, action: #selector(finishScan), for: .touchUpInside)
